@@ -68,18 +68,20 @@ pub fn node_specificity(pattern: &str, target: &str) -> Option<u16> {
     if p == "*" {
         return Some(1);
     }
-    if let Some(prefix) = p.strip_suffix(".*") {
-        if t == prefix || t.starts_with(&format!("{prefix}.")) {
-            return Some(500u16.saturating_add(prefix.len().min(400) as u16));
-        }
+    if let Some(prefix) = p.strip_suffix(".*")
+        && (t == prefix || t.starts_with(&format!("{prefix}.")))
+    {
+        return Some(500u16.saturating_add(prefix.len().min(400) as u16));
     }
-    if let Some(prefix) = p.strip_suffix(":*") {
-        if t.starts_with(&format!("{prefix}:")) {
-            return Some(200u16.saturating_add(prefix.len().min(200) as u16));
-        }
+    if let Some(prefix) = p.strip_suffix(":*")
+        && t.starts_with(&format!("{prefix}:"))
+    {
+        return Some(200u16.saturating_add(prefix.len().min(200) as u16));
     }
     None
 }
+
+type FlattenedGroup = (BTreeMap<String, bool>, BTreeMap<String, String>);
 
 #[derive(Debug, Clone)]
 pub struct PermissionEngine {
@@ -238,7 +240,7 @@ impl PermissionEngine {
     }
 
     /// Flattens effective permissions and metadata for a single group (including its ancestors).
-    fn flatten_group(&self, name: &str) -> Result<(BTreeMap<String, bool>, BTreeMap<String, String>), String> {
+    fn flatten_group(&self, name: &str) -> Result<FlattenedGroup, String> {
         if !self.groups.groups.contains_key(name) {
             return Err(format!("Group '{name}' does not exist."));
         }

@@ -275,7 +275,10 @@ mod tests {
         assert_eq!(parse_duration_secs("2h"), Some(7200));
         assert_eq!(parse_duration_secs("7d"), Some(604_800));
         assert_eq!(parse_duration_secs("0s"), None);
-        assert_eq!(GroupLayer::parse("progression"), Some(GroupLayer::Progression));
+        assert_eq!(
+            GroupLayer::parse("progression"),
+            Some(GroupLayer::Progression)
+        );
         assert_eq!(GroupLayer::parse("utility"), Some(GroupLayer::Utility));
         assert_eq!(GroupLayer::parse("staff"), Some(GroupLayer::Staff));
     }

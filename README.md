@@ -1,64 +1,107 @@
-# OakPerms (Rust · Pumpkin 26.3+)
+<div align="center">
+  <img src="assets/logo.jpg" alt="OakPerms Logo" width="140" />
+  <h1>OakPerms</h1>
+  <p><strong>Layered permissions, rank tracks, and governance tooling for Pumpkin (Minecraft in Rust).</strong></p>
+  <p>
+    <a href="https://github.com/okereke-dev/oakperms/actions/workflows/ci.yml"><img src="https://github.com/okereke-dev/oakperms/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <img src="https://img.shields.io/badge/Pumpkin-0.2.2%2B26.3-orange" alt="Pumpkin 0.2.2+26.3" />
+    <img src="https://img.shields.io/badge/target-wasm32--wasip2-654FF0" alt="wasm32-wasip2" />
+    <img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-7FB36A" alt="License: MIT OR Apache-2.0" />
+  </p>
+</div>
 
-A fast, zero-patch WebAssembly (`wasm32-wasip2`) permissions plugin for **Pumpkin** servers.
+---
 
-OakPerms hooks directly into Pumpkin's native `PlayerPermissionCheckEvent` with a per-player in-memory cache, human-editable TOML groups, inheritance, wildcards, explicit negations, temporary expirations, world contexts, promotion tracks, metadata, and an open **IPC v1** contract for other Wasm plugins.
+OakPerms is a zero-patch WebAssembly (`wasm32-wasip2`) permissions plugin built for **Pumpkin**. It hooks directly into Pumpkin's native `PlayerPermissionCheckEvent` with an in-memory cache, human-editable TOML groups, layered inheritance, dual contexts, built-in audit/diff tooling, dynamic Tab-completion, and an open **IPC v1** contract for other Wasm plugins.
 
-## Features
+## Why OakPerms?
 
-- **No server patches required:** works out-of-the-box on stock Pumpkin `0.2.2+26.3`.
-- **Layered Groups & Inheritance:** explicit `layer` (`progression`, `utility`, `staff`), weighted groups, cycle-safe parent inheritance, and implicit `default` group.
-- **Wildcards & Negation:** exact match (`plugin:command.foo`), prefix wildcard (`plugin:command.*`), namespace wildcard (`plugin:*`), global wildcard (`*`), and explicit `false` denials.
-- **Temporary Permissions & Dual Contexts:** duration syntax (`30s`, `15m`, `2h`, `7d`), per-dimension (`world`) and per-`gamemode` scoping.
-- **Built-in Governance Tools:** `/perms diff <groupA> <groupB>` (effective side-by-side diff), `/perms audit` (detects redundant inherited permissions, dangerous `*` outside `staff`, missing parents, cycles, and unobserved nodes), and `/perms verbose on|off` (live check tracing).
-- **Tracks & Metadata:** promotion/demotion tracks and free-form group/user metadata (`prefix`, `suffix`, `color`, `badge`, `badge_font`, `display_name`, etc.).
-- **Open IPC v1 Contract:** allows any Pumpkin Wasm plugin to query ranks, prefixes, badges, colors, and permissions without Vault or LuckPerms.
+As servers grow—especially RPG and SMP servers with dozens of progression ranks, supporter roles, and staff tiers—flat permission lists become fragile. OakPerms treats permissions as a structured system:
+
+- **Zero server patches:** compiles and runs against stock `pumpkin-plugin-api` (`0.2.2+26.3`).
+- **Explicit group layers:** separates `progression`, `utility`, and `staff` groups so RPG ladders, cosmetics/supporters, and moderation hierarchies never collide.
+- **Cycle-safe weighted inheritance:** each rank only declares what it adds; higher weights override lower ancestors cleanly.
+- **Wildcards, negations, and contexts:** supports exact nodes, `prefix.*`, `namespace:*`, `*`, explicit `false` denials, temporary durations (`30s`, `15m`, `2h`, `7d`), and `world` + `gamemode` scoping.
+- **Built-in governance:** compare effective permissions between two groups (`/perms diff`), audit misconfigurations and non-staff wildcards (`/perms audit`), and trace live checks (`/perms verbose`).
+- **Dynamic Tab-completion:** suggests live groups (with layer/weight tooltips), tracks, and metadata keys directly in chat.
+- **Open IPC v1:** lets other Wasm plugins query primary group, badges, colors, metadata, and permissions without Vault or LuckPerms.
+
+## Quick Start
+
+1. Build `oakperms.wasm` (see [Build & Test](#build--test)) and place it in your Pumpkin server's `plugins/` directory.
+2. Start Pumpkin and grant `fs.write.data` to `oakperms`.
+3. OakPerms generates default files under `plugins/data/oakperms/`:
+   - `config.toml` — `default_group`, `debug_checks`, `ipc_write_allowlist`
+   - `groups.toml` — groups, layers, weights, parents, permissions, and metadata
+   - `tracks.toml` — promotion/demotion tracks
+   - `users.json` — player assignments (atomic dirty-flush)
+4. Edit `groups.toml` or manage everything in-game via `/perms` (validated reload via `/perms reload`).
 
 ## Commands (`/perms`, alias `/oakperms`)
 
-All commands require `oakperms:admin` (OP level 4 by default) and support native Tab-completion:
+All commands require `oakperms:admin` (OP level 4 by default):
 
-- `/perms reload` — safely reloads `config.toml`, `groups.toml`, and `tracks.toml` (keeps previous state on error).
-- `/perms check <player> <node>` — shows `ALLOW` / `DENY` / `UNSET` and which group or rule decided it.
-- `/perms diff <groupA> <groupB>` — compares effective permissions and metadata between two groups.
-- `/perms audit` — reports redundant inherited nodes, dangerous non-staff `*` wildcards, missing parents, cycles, and unobserved nodes.
-- `/perms verbose <on|off>` — streams live permission checks to console or your chat.
-- `/perms group list | create <name> | delete <name> | info <name> | weight <name> <n> | layer <name> <progression|utility|staff>`
-- `/perms group set <name> <node> <true|false>` · `/perms group unset <name> <node>`
-- `/perms group parent add|remove <name> <parent>`
-- `/perms group meta set <name> <key> <value>`
-- `/perms user <player> info`
-- `/perms user <player> set <node> <true|false> [duration]` · `unset <node>`
-- `/perms user <player> parent add <group> [duration]` · `parent remove <group>`
-- `/perms user <player> meta set <key> <value>`
-- `/perms user <player> promote|demote <track>`
+| Command | Description |
+| --- | --- |
+| `/perms reload` | Validates and hot-reloads `config.toml`, `groups.toml`, and `tracks.toml` (keeps previous state on error). |
+| `/perms check <player> <node>` | Evaluates a node and reports `ALLOW` / `DENY` / `UNSET` plus the deciding group or rule. |
+| `/perms diff <groupA> <groupB>` | Side-by-side diff of effective permissions and metadata between two groups. |
+| `/perms audit` | Flags redundant inherited nodes, non-staff `*` wildcards, missing parents, cycles, and unobserved nodes. |
+| `/perms verbose <on\|off>` | Streams live permission checks with source attribution to console or chat. |
+| `/perms group list \| create \| delete \| info \| weight \| layer` | Manage groups, weights, and layers (`progression`, `utility`, `staff`). |
+| `/perms group set <group> <node> <true\|false>` · `unset` | Grant, negate, or remove permission nodes on a group. |
+| `/perms group parent add\|remove <group> <parent>` | Manage group inheritance. |
+| `/perms group meta set <group> <key> <value>` | Set group metadata (`badge`, `badge_font`, `color`, `prefix`, `suffix`, `display_name`). |
+| `/perms user <player> info` | Inspect a player's groups, effective metadata, and direct nodes. |
+| `/perms user <player> set\|unset` · `parent add\|remove` · `meta set` | Manage direct user permissions, temporary assignments, groups, and metadata. |
+| `/perms user <player> promote\|demote <track>` | Move a player up or down a configured track. |
 
-## Data Files (`/data/`)
+> **Tip:** Quote permission nodes containing `:` or `*` in chat (for example, `/perms group set staff "*" true`).
 
-Grant `fs.write.data` to `oakperms` on first startup. OakPerms generates:
+## Architecture
 
-- `config.toml` — `default_group`, `debug_checks`, `ipc_write_allowlist`.
-- `groups.toml` — groups, weights, parents, permissions, and metadata (`default` and `staff` included out-of-the-box).
-- `tracks.toml` — promotion tracks.
-- `users.json` — user group/permission/meta assignments (atomic dirty-flush).
+OakPerms separates pure permission logic from Pumpkin host bindings:
 
-## Open IPC v1 Contract (`oakperms`)
+- **`crates/oakperms-core`** — pure Rust engine (data model, precedence resolver, cache, diff, audit, IPC v1) with zero server dependencies, fully testable on the host.
+- **`crates/oakperms`** — thin `wasm32-wasip2` plugin adapter wiring `oakperms-core` to Pumpkin events, Brigadier commands, chat UI, and atomic persistence.
 
-Requests are JSON envelopes `{"version": 1, "payload": ...}` sent via `pumpkin_plugin_api::ipc::send_ipc_message("oakperms", bytes)`:
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for resolution precedence, caching, and persistence details.
 
-- `{"op": "ping"}` → `{"status": "pong", "plugin": "oakperms", "plugin_version": "..."}`
-- `{"op": "get_user_summary", "player_uuid": "<32-hex>", "world": null}` → `{"status": "user_summary", ...}` (`primary_group`, `groups`, `weight`, `prefix`, `suffix`, `color`, `badge`, `badge_font`, `meta`)
-- `{"op": "get_meta", "player_uuid": "<32-hex>", "key": "badge", "world": null}` → `{"status": "meta_value", ...}`
-- `{"op": "has_permission", "player_uuid": "<32-hex>", "permission": "...", "world": null}` → `{"status": "permission_result", ...}`
-- Write ops (`add_group`, `remove_group`, `promote`, `demote`) require the caller plugin ID in `config.toml`'s `ipc_write_allowlist`.
+## Open IPC v1 Contract
+
+Any Pumpkin Wasm plugin can query OakPerms via `pumpkin_plugin_api::ipc::send_ipc_message("oakperms", bytes)` using JSON envelopes `{"version": 1, "payload": ...}`:
+
+- **Read ops (open):** `ping`, `get_user_summary`, `get_meta`, `has_permission`
+- **Write ops (gated by `ipc_write_allowlist`):** `add_group`, `remove_group`, `promote`, `demote`
+
+Full message schemas are defined in [`crates/oakperms-core/src/ipc.rs`](crates/oakperms-core/src/ipc.rs).
 
 ## Build & Test
 
 ```bash
-make test    # run oakperms-core unit tests on host
-make build   # compile target/wasm32-wasip2/release/oakperms.wasm
+# Run host unit tests and RPG integration simulations
+make test
+
+# Build target/wasm32-wasip2/release/oakperms.wasm
+make build
 ```
+
+Formatting and lints are enforced in CI:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy -p oakperms-core --all-targets -- -D warnings
+cargo clippy --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip2 -- -D warnings
+```
+
+## Development & AI Assistance
+
+OakPerms was designed and directed for the Friendly Oaks Pumpkin server migration and developed with AI coding assistance for Rust implementation, refactoring, and documentation. Architecture decisions, crate boundaries, permission governance rules, and UX were reviewed by the maintainer and verified through:
+
+- Deterministic host unit tests and multi-layer RPG simulation suites (`crates/oakperms-core/tests/simulation.rs`).
+- Strict `cargo clippy -- -D warnings`, `rustfmt`, and automated GitHub Actions CI.
+- Live integration testing on Pumpkin `0.2.2+26.3` (including 100-rank progression hierarchies and cross-plugin IPC).
 
 ## License
 
-Dual-licensed under MIT or Apache-2.0.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

@@ -134,7 +134,12 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
 
     // New player: /coins allowed, /home denied (immersive scrolls rule), waystones unset.
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:command.coins", &overworld_surv, 100),
+        engine.check_cached(
+            "p1",
+            "friendlyoaks-core:command.coins",
+            &overworld_surv,
+            100
+        ),
         ResolutionOutcome::Allow
     );
     assert_eq!(
@@ -142,7 +147,12 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
         ResolutionOutcome::Deny
     );
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:waystones.place", &overworld_surv, 100),
+        engine.check_cached(
+            "p1",
+            "friendlyoaks-core:waystones.place",
+            &overworld_surv,
+            100
+        ),
         ResolutionOutcome::Unset
     );
 
@@ -155,11 +165,21 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
 
     // In Overworld Survival, settler can place waystones; in Adventure or Nether, cannot.
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:waystones.place", &overworld_surv, 500),
+        engine.check_cached(
+            "p1",
+            "friendlyoaks-core:waystones.place",
+            &overworld_surv,
+            500
+        ),
         ResolutionOutcome::Allow
     );
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:waystones.place", &overworld_adv, 500),
+        engine.check_cached(
+            "p1",
+            "friendlyoaks-core:waystones.place",
+            &overworld_adv,
+            500
+        ),
         ResolutionOutcome::Unset
     );
     assert_eq!(
@@ -181,11 +201,21 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
     // After supporter expires (t=1200), cache invalidated -> cosmetic is gone, Warden stays.
     engine.invalidate_user_cache("p1");
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:cosmetic.hat", &overworld_surv, 1200),
+        engine.check_cached(
+            "p1",
+            "friendlyoaks-core:cosmetic.hat",
+            &overworld_surv,
+            1200
+        ),
         ResolutionOutcome::Unset
     );
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:auction.listings.5", &overworld_surv, 1200),
+        engine.check_cached(
+            "p1",
+            "friendlyoaks-core:auction.listings.5",
+            &overworld_surv,
+            1200
+        ),
         ResolutionOutcome::Allow
     );
 }

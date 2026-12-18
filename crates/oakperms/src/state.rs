@@ -42,7 +42,8 @@ impl PermsState {
     }
 
     pub fn load_all(&mut self) -> Result<(), String> {
-        let config = load_or_create_toml(CONFIG_PATH, PermsConfig::default, PermsConfig::from_toml)?;
+        let config =
+            load_or_create_toml(CONFIG_PATH, PermsConfig::default, PermsConfig::from_toml)?;
         let groups = load_or_create_toml(GROUPS_PATH, GroupsFile::default, GroupsFile::from_toml)?;
         let tracks = load_or_create_toml(TRACKS_PATH, TracksFile::default, TracksFile::from_toml)?;
         let users: UsersFile = load_json_or_default(USERS_PATH)?;
@@ -55,7 +56,8 @@ impl PermsState {
 
     /// Safe reload: parses config, groups, and tracks before swapping, preserving users & rollback on error.
     pub fn reload_configs(&mut self) -> Result<(), String> {
-        let config = load_or_create_toml(CONFIG_PATH, PermsConfig::default, PermsConfig::from_toml)?;
+        let config =
+            load_or_create_toml(CONFIG_PATH, PermsConfig::default, PermsConfig::from_toml)?;
         let groups = load_or_create_toml(GROUPS_PATH, GroupsFile::default, GroupsFile::from_toml)?;
         let tracks = load_or_create_toml(TRACKS_PATH, TracksFile::default, TracksFile::from_toml)?;
         self.verbose_console = config.debug_checks;

@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-and-test:
+    name: Format, Clippy & Host Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run oakperms-core tests
+        run: cargo test -p oakperms-core
+
+      - name: Clippy (oakperms-core)
+        run: cargo clippy -p oakperms-core --all-targets -- -D warnings
+
+  wasm-build:
+    name: Build Wasm Plugin (wasm32-wasip2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain + wasm32-wasip2
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (oakperms wasm)
+        run: cargo clippy --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip2 -- -D warnings
+
+      - name: Build release .wasm
+        run: cargo build --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip2 --release

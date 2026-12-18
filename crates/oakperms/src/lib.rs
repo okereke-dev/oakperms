@@ -55,7 +55,8 @@ impl Plugin for OakPerms {
 
         context.register_permission(&Permission {
             node: PERM_ADMIN.into(),
-            description: "Allows managing OakPerms groups, users, permissions, tracks, and audits.".into(),
+            description: "Allows managing OakPerms groups, users, permissions, tracks, and audits."
+                .into(),
             default: PermissionDefault::Op(PermissionLevel::Four),
             children: Vec::new(),
         })?;
@@ -319,11 +320,7 @@ impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
                 } else {
                     guard.verbose_subscribers.iter().cloned().collect()
                 };
-                (
-                    d.outcome,
-                    Some((final_res, d.source, d.matched_node)),
-                    subs,
-                )
+                (d.outcome, Some((final_res, d.source, d.matched_node)), subs)
             } else {
                 let o = guard
                     .engine

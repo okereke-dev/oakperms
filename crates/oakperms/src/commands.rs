@@ -154,8 +154,11 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         .then(
             CommandNode::literal("weight").then(
                 group_arg("name", &state).then(
-                    CommandNode::argument("weight", &ArgumentType::Integer((Some(-10000), Some(10000))))
-                        .execute(GroupWeight(state.clone())),
+                    CommandNode::argument(
+                        "weight",
+                        &ArgumentType::Integer((Some(-10000), Some(10000))),
+                    )
+                    .execute(GroupWeight(state.clone())),
                 ),
             ),
         )
@@ -180,8 +183,13 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
             CommandNode::literal("set").then(
                 group_arg("name", &state).then(
                     CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
-                        .then(CommandNode::literal("true").execute(GroupSetPerm(state.clone(), true)))
-                        .then(CommandNode::literal("false").execute(GroupSetPerm(state.clone(), false))),
+                        .then(
+                            CommandNode::literal("true").execute(GroupSetPerm(state.clone(), true)),
+                        )
+                        .then(
+                            CommandNode::literal("false")
+                                .execute(GroupSetPerm(state.clone(), false)),
+                        ),
                 ),
             ),
         )
@@ -195,19 +203,16 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         )
         .then(
             CommandNode::literal("parent")
-                .then(
-                    CommandNode::literal("add").then(
-                        group_arg("name", &state)
-                            .then(group_arg("parent", &state).execute(GroupParent(state.clone(), true))),
+                .then(CommandNode::literal("add").then(
+                    group_arg("name", &state).then(
+                        group_arg("parent", &state).execute(GroupParent(state.clone(), true)),
                     ),
-                )
-                .then(
-                    CommandNode::literal("remove").then(
-                        group_arg("name", &state).then(
-                            group_arg("parent", &state).execute(GroupParent(state.clone(), false)),
-                        ),
+                ))
+                .then(CommandNode::literal("remove").then(
+                    group_arg("name", &state).then(
+                        group_arg("parent", &state).execute(GroupParent(state.clone(), false)),
                     ),
-                ),
+                )),
         )
         .then(
             CommandNode::literal("meta").then(
@@ -241,7 +246,11 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                                         "duration",
                                         &ArgumentType::String(StringType::SingleWord),
                                     )
-                                    .execute(UserSetPerm(state.clone(), true, true)),
+                                    .execute(UserSetPerm(
+                                        state.clone(),
+                                        true,
+                                        true,
+                                    )),
                                 ),
                         )
                         .then(
@@ -252,7 +261,11 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                                         "duration",
                                         &ArgumentType::String(StringType::SingleWord),
                                     )
-                                    .execute(UserSetPerm(state.clone(), false, true)),
+                                    .execute(UserSetPerm(
+                                        state.clone(),
+                                        false,
+                                        true,
+                                    )),
                                 ),
                         ),
                 ),
@@ -279,8 +292,9 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                         ),
                     )
                     .then(
-                        CommandNode::literal("remove")
-                            .then(group_arg("group", &state).execute(UserGroupRemove(state.clone()))),
+                        CommandNode::literal("remove").then(
+                            group_arg("group", &state).execute(UserGroupRemove(state.clone())),
+                        ),
                     ),
             )
             .then(
@@ -348,7 +362,12 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
 
 struct ReloadCmd(SharedPerms);
 impl CommandHandler for ReloadCmd {
-    fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        _: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard.reload_configs().map_err(cmd_err)?;
         sender.send_message(ui::ok("Configuration, groups, and tracks reloaded."));
@@ -358,7 +377,12 @@ impl CommandHandler for ReloadCmd {
 
 struct CheckPerm(SharedPerms);
 impl CommandHandler for CheckPerm {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(node) = args.get_value("node") else {
             return Err(cmd_err("Usage: /perms check <player> <node>"));
@@ -387,7 +411,12 @@ impl CommandHandler for CheckPerm {
 
 struct GroupList(SharedPerms);
 impl CommandHandler for GroupList {
-    fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        _: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let guard = self.0.lock().expect("OakPerms lock poisoned");
         let mut list: Vec<_> = guard.engine.groups.groups.iter().collect();
         list.sort_by(|a, b| b.1.weight.cmp(&a.1.weight).then_with(|| a.0.cmp(b.0)));
@@ -407,7 +436,12 @@ impl CommandHandler for GroupList {
 
 struct GroupCreate(SharedPerms);
 impl CommandHandler for GroupCreate {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Usage: /perms group create <name>"));
         };
@@ -415,7 +449,11 @@ impl CommandHandler for GroupCreate {
         if guard.engine.groups.groups.contains_key(&name) {
             return Err(cmd_err(format!("Group '{name}' already exists.")));
         }
-        guard.engine.groups.groups.insert(name.clone(), Group::default());
+        guard
+            .engine
+            .groups
+            .groups
+            .insert(name.clone(), Group::default());
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
         sender.send_message(ui::ok_kv("Created group ", &name, "."));
@@ -425,7 +463,12 @@ impl CommandHandler for GroupCreate {
 
 struct GroupDelete(SharedPerms);
 impl CommandHandler for GroupDelete {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Usage: /perms group delete <name>"));
         };
@@ -445,7 +488,12 @@ impl CommandHandler for GroupDelete {
 
 struct GroupInfo(SharedPerms);
 impl CommandHandler for GroupInfo {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Usage: /perms group info <name>"));
         };
@@ -484,7 +532,12 @@ impl CommandHandler for GroupInfo {
 
 struct GroupWeight(SharedPerms);
 impl CommandHandler for GroupWeight {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Usage: /perms group weight <name> <weight>"));
         };
@@ -514,12 +567,21 @@ impl CommandHandler for GroupWeight {
 
 struct GroupSetPerm(SharedPerms, bool);
 impl CommandHandler for GroupSetPerm {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
-            return Err(cmd_err("Usage: /perms group set <name> <node> <true|false>"));
+            return Err(cmd_err(
+                "Usage: /perms group set <name> <node> <true|false>",
+            ));
         };
         let Arg::Simple(node) = args.get_value("node") else {
-            return Err(cmd_err("Usage: /perms group set <name> <node> <true|false>"));
+            return Err(cmd_err(
+                "Usage: /perms group set <name> <node> <true|false>",
+            ));
         };
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         let group = guard
@@ -554,7 +616,12 @@ impl CommandHandler for GroupSetPerm {
 
 struct GroupUnsetPerm(SharedPerms);
 impl CommandHandler for GroupUnsetPerm {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Usage: /perms group unset <name> <node>"));
         };
@@ -585,7 +652,12 @@ impl CommandHandler for GroupUnsetPerm {
 
 struct GroupParent(SharedPerms, bool);
 impl CommandHandler for GroupParent {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Specify group name."));
         };
@@ -623,7 +695,12 @@ impl CommandHandler for GroupParent {
 
 struct GroupMetaSet(SharedPerms);
 impl CommandHandler for GroupMetaSet {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
             return Err(cmd_err("Specify group name."));
         };
@@ -654,7 +731,12 @@ impl CommandHandler for GroupMetaSet {
 
 struct UserInfo(SharedPerms);
 impl CommandHandler for UserInfo {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let uuid = player_uuid(&target);
         let world = target.get_world().get_dimension();
@@ -672,7 +754,10 @@ impl CommandHandler for UserInfo {
             TextComponent::text("")
                 .add_child(ui::text("  • Primary: ", ui::MUTED))
                 .add_child(ui::bold(&summary.primary_group, ui::OAK_GOLD))
-                .add_child(ui::text(&format!(" (weight={})", summary.weight), ui::MUTED))
+                .add_child(ui::text(
+                    &format!(" (weight={})", summary.weight),
+                    ui::MUTED,
+                ))
                 .add_child(ui::text("  Groups: ", ui::MUTED))
                 .add_child(ui::text(&summary.groups.join(", "), ui::CREAM)),
         );
@@ -689,7 +774,12 @@ impl CommandHandler for UserInfo {
 
 struct UserSetPerm(SharedPerms, bool, bool);
 impl CommandHandler for UserSetPerm {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(node) = args.get_value("node") else {
             return Err(cmd_err("Specify permission node."));
@@ -724,7 +814,12 @@ impl CommandHandler for UserSetPerm {
 
 struct UserUnsetPerm(SharedPerms);
 impl CommandHandler for UserUnsetPerm {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(node) = args.get_value("node") else {
             return Err(cmd_err("Specify permission node."));
@@ -745,7 +840,12 @@ impl CommandHandler for UserUnsetPerm {
 
 struct UserGroupAdd(SharedPerms, bool);
 impl CommandHandler for UserGroupAdd {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(group) = args.get_value("group") else {
             return Err(cmd_err("Specify group name."));
@@ -778,7 +878,12 @@ impl CommandHandler for UserGroupAdd {
 
 struct UserGroupRemove(SharedPerms);
 impl CommandHandler for UserGroupRemove {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(group) = args.get_value("group") else {
             return Err(cmd_err("Specify group name."));
@@ -798,7 +903,12 @@ impl CommandHandler for UserGroupRemove {
 
 struct UserMetaSet(SharedPerms);
 impl CommandHandler for UserMetaSet {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(key) = args.get_value("key") else {
             return Err(cmd_err("Specify meta key."));
@@ -829,7 +939,12 @@ impl CommandHandler for UserMetaSet {
 
 struct UserTrack(SharedPerms, bool);
 impl CommandHandler for UserTrack {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let target = extract_player(&args, &server, "player")?;
         let Arg::Simple(track) = args.get_value("track") else {
             return Err(cmd_err("Specify track name."));
@@ -857,9 +972,16 @@ impl CommandHandler for UserTrack {
 
 struct GroupSetLayer(SharedPerms, GroupLayer);
 impl CommandHandler for GroupSetLayer {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(name) = args.get_value("name") else {
-            return Err(cmd_err("Usage: /perms group layer <name> <progression|utility|staff>"));
+            return Err(cmd_err(
+                "Usage: /perms group layer <name> <progression|utility|staff>",
+            ));
         };
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         let group = guard
@@ -882,7 +1004,12 @@ impl CommandHandler for GroupSetLayer {
 
 struct DiffGroupsCmd(SharedPerms);
 impl CommandHandler for DiffGroupsCmd {
-    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let Arg::Simple(a) = args.get_value("group_a") else {
             return Err(cmd_err("Usage: /perms diff <groupA> <groupB>"));
         };
@@ -893,7 +1020,10 @@ impl CommandHandler for DiffGroupsCmd {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
             guard.engine.diff_groups(&a, &b).map_err(cmd_err)?
         };
-        sender.send_message(ui::header(&format!("Diff {} → {}", diff.group_a, diff.group_b)));
+        sender.send_message(ui::header(&format!(
+            "Diff {} → {}",
+            diff.group_a, diff.group_b
+        )));
         if diff.added_perms.is_empty()
             && diff.removed_perms.is_empty()
             && diff.changed_perms.is_empty()
@@ -920,7 +1050,12 @@ impl CommandHandler for DiffGroupsCmd {
 
 struct AuditCmd(SharedPerms);
 impl CommandHandler for AuditCmd {
-    fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        _: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let report = {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
             guard.engine.audit(&guard.observed_nodes)
@@ -946,7 +1081,12 @@ impl CommandHandler for AuditCmd {
 
 struct VerboseCmd(SharedPerms, bool);
 impl CommandHandler for VerboseCmd {
-    fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
+    fn handle(
+        &self,
+        sender: CommandSender,
+        _: Server,
+        _: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         if let Some(player) = sender.as_player() {
             let uuid = player_uuid(&player);
