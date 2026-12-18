@@ -7,9 +7,10 @@ OakPerms hooks directly into Pumpkin's native `PlayerPermissionCheckEvent` with 
 ## Features
 
 - **No server patches required:** works out-of-the-box on stock Pumpkin `0.2.2+26.3`.
-- **Groups & Inheritance:** weighted groups, cycle-safe parent inheritance, and implicit `default` group.
+- **Layered Groups & Inheritance:** explicit `layer` (`progression`, `utility`, `staff`), weighted groups, cycle-safe parent inheritance, and implicit `default` group.
 - **Wildcards & Negation:** exact match (`plugin:command.foo`), prefix wildcard (`plugin:command.*`), namespace wildcard (`plugin:*`), global wildcard (`*`), and explicit `false` denials.
-- **Temporary Permissions & World Contexts:** duration syntax (`30s`, `15m`, `2h`, `7d`) and per-dimension scoping.
+- **Temporary Permissions & Dual Contexts:** duration syntax (`30s`, `15m`, `2h`, `7d`), per-dimension (`world`) and per-`gamemode` scoping.
+- **Built-in Governance Tools:** `/perms diff <groupA> <groupB>` (effective side-by-side diff), `/perms audit` (detects redundant inherited permissions, dangerous `*` outside `staff`, missing parents, cycles, and unobserved nodes), and `/perms verbose on|off` (live check tracing).
 - **Tracks & Metadata:** promotion/demotion tracks and free-form group/user metadata (`prefix`, `suffix`, `color`, `badge`, `badge_font`, `display_name`, etc.).
 - **Open IPC v1 Contract:** allows any Pumpkin Wasm plugin to query ranks, prefixes, badges, colors, and permissions without Vault or LuckPerms.
 
@@ -19,7 +20,10 @@ All commands require `oakperms:admin` (OP level 4 by default) and support native
 
 - `/perms reload` — safely reloads `config.toml`, `groups.toml`, and `tracks.toml` (keeps previous state on error).
 - `/perms check <player> <node>` — shows `ALLOW` / `DENY` / `UNSET` and which group or rule decided it.
-- `/perms group list | create <name> | delete <name> | info <name> | weight <name> <n>`
+- `/perms diff <groupA> <groupB>` — compares effective permissions and metadata between two groups.
+- `/perms audit` — reports redundant inherited nodes, dangerous non-staff `*` wildcards, missing parents, cycles, and unobserved nodes.
+- `/perms verbose <on|off>` — streams live permission checks to console or your chat.
+- `/perms group list | create <name> | delete <name> | info <name> | weight <name> <n> | layer <name> <progression|utility|staff>`
 - `/perms group set <name> <node> <true|false>` · `/perms group unset <name> <node>`
 - `/perms group parent add|remove <name> <parent>`
 - `/perms group meta set <name> <key> <value>`

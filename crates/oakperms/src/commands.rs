@@ -1,4 +1,6 @@
-use oakperms_core::{Group, PermNode, ResolutionOutcome, parse_duration_secs};
+use oakperms_core::{
+    AuditSeverity, Group, GroupLayer, PermContext, PermNode, ResolutionOutcome, parse_duration_secs,
+};
 use pumpkin_plugin_api::{
     Context, Result, Server,
     command::{
@@ -13,7 +15,7 @@ use pumpkin_plugin_api::{
 
 use crate::{
     PERM_ADMIN,
-    state::{SharedPerms, now_secs, player_uuid},
+    state::{SharedPerms, gamemode_str, now_secs, player_uuid},
 };
 
 fn cmd_err(msg: impl Into<String>) -> CommandError {
@@ -57,6 +59,23 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                     CommandNode::argument("weight", &ArgumentType::Integer((Some(-10000), Some(10000))))
                         .execute(GroupWeight(state.clone())),
                 ),
+            ),
+        )
+        .then(
+            CommandNode::literal("layer").then(
+                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
+                    .then(
+                        CommandNode::literal("progression")
+                            .execute(GroupSetLayer(state.clone(), GroupLayer::Progression)),
+                    )
+                    .then(
+                        CommandNode::literal("utility")
+                            .execute(GroupSetLayer(state.clone(), GroupLayer::Utility)),
+                    )
+                    .then(
+                        CommandNode::literal("staff")
+                            .execute(GroupSetLayer(state.clone(), GroupLayer::Staff)),
+                    ),
             ),
         )
         .then(
@@ -223,11 +242,25 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         ),
     );
 
+    let diff_node = CommandNode::literal("diff").then(
+        CommandNode::argument("group_a", &ArgumentType::String(StringType::SingleWord)).then(
+            CommandNode::argument("group_b", &ArgumentType::String(StringType::SingleWord))
+                .execute(DiffGroupsCmd(state.clone())),
+        ),
+    );
+
+    let verbose_node = CommandNode::literal("verbose")
+        .then(CommandNode::literal("on").execute(VerboseCmd(state.clone(), true)))
+        .then(CommandNode::literal("off").execute(VerboseCmd(state.clone(), false)));
+
     let root = Command::new(
         &["perms".into(), "oakperms".into()],
         "Manage OakPerms groups, users, permissions, and tracks.",
     )
-    .then(CommandNode::literal("reload").execute(ReloadCmd(state)))
+    .then(CommandNode::literal("reload").execute(ReloadCmd(state.clone())))
+    .then(CommandNode::literal("audit").execute(AuditCmd(state)))
+    .then(diff_node)
+    .then(verbose_node)
     .then(group_node)
     .then(user_node)
     .then(check_node);
@@ -255,11 +288,14 @@ impl CommandHandler for CheckPerm {
         };
         let uuid = player_uuid(&target);
         let world = target.get_world().get_dimension();
+        let gm = gamemode_str(target.get_gamemode());
+        let ctx = PermContext {
+            world: Some(&world),
+            gamemode: Some(gm),
+        };
         let decision = {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
-            guard
-                .engine
-                .check_detailed(&uuid, &node, Some(&world), now_secs())
+            guard.engine.check_detailed(&uuid, &node, &ctx, now_secs())
         };
         let verdict = match decision.outcome {
             ResolutionOutcome::Allow => "ALLOW",
@@ -291,8 +327,9 @@ impl CommandHandler for GroupList {
         )));
         for (name, g) in list {
             sender.send_message(TextComponent::text(&format!(
-                "  {} (weight={}, perms={}, parents={})",
+                "  {} (layer={}, weight={}, perms={}, parents={})",
                 name,
+                g.layer.as_str(),
                 g.weight,
                 g.permissions.len(),
                 g.parents.join(",")
@@ -354,8 +391,9 @@ impl CommandHandler for GroupInfo {
             .get(&name)
             .ok_or_else(|| cmd_err(format!("Group '{name}' does not exist.")))?;
         sender.send_message(TextComponent::text(&format!(
-            "Group '{}' | weight={} | parents=[{}] | meta={:?}",
+            "Group '{}' | layer={} | weight={} | parents=[{}] | meta={:?}",
             name,
+            group.layer.as_str(),
             group.weight,
             group.parents.join(", "),
             group.meta
@@ -418,6 +456,7 @@ impl CommandHandler for GroupSetPerm {
             node: node.clone(),
             value: self.1,
             world: None,
+            gamemode: None,
             expires_at_secs: None,
         });
         guard.groups_dirty = true;
@@ -527,9 +566,14 @@ impl CommandHandler for UserInfo {
         let target = extract_player(&args, &server, "player")?;
         let uuid = player_uuid(&target);
         let world = target.get_world().get_dimension();
+        let gm = gamemode_str(target.get_gamemode());
+        let ctx = PermContext {
+            world: Some(&world),
+            gamemode: Some(gm),
+        };
         let summary = {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
-            guard.engine.user_summary(&uuid, Some(&world), now_secs())
+            guard.engine.user_summary(&uuid, &ctx, now_secs())
         };
         sender.send_message(TextComponent::text(&format!(
             "User {} | primary={} (weight={}) | groups=[{}] | badge={:?} | color={:?}",
@@ -565,7 +609,7 @@ impl CommandHandler for UserSetPerm {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard
             .engine
-            .set_user_permission(&uuid, node.clone(), self.1, None, expires);
+            .set_user_permission(&uuid, node.clone(), self.1, None, None, expires);
         guard.users_dirty = true;
         sender.send_message(TextComponent::text(&format!(
             "User {}: set '{}' = {}.",
@@ -618,7 +662,7 @@ impl CommandHandler for UserGroupAdd {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard
             .engine
-            .add_user_group(&uuid, &group, None, expires)
+            .add_user_group(&uuid, &group, None, None, expires)
             .map_err(cmd_err)?;
         guard.users_dirty = true;
         sender.send_message(TextComponent::text(&format!(
@@ -703,6 +747,128 @@ impl CommandHandler for UserTrack {
             track,
             next
         )));
+        Ok(1)
+    }
+}
+
+struct GroupSetLayer(SharedPerms, GroupLayer);
+impl CommandHandler for GroupSetLayer {
+    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+        let Arg::Simple(name) = args.get_value("name") else {
+            return Err(cmd_err("Usage: /perms group layer <name> <progression|utility|staff>"));
+        };
+        let mut guard = self.0.lock().expect("OakPerms lock poisoned");
+        let group = guard
+            .engine
+            .groups
+            .groups
+            .get_mut(&name)
+            .ok_or_else(|| cmd_err(format!("Group '{name}' does not exist.")))?;
+        group.layer = self.1;
+        guard.groups_dirty = true;
+        sender.send_message(TextComponent::text(&format!(
+            "Group '{name}': set layer = {}.",
+            self.1.as_str()
+        )));
+        Ok(1)
+    }
+}
+
+struct DiffGroupsCmd(SharedPerms);
+impl CommandHandler for DiffGroupsCmd {
+    fn handle(&self, sender: CommandSender, _: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+        let Arg::Simple(a) = args.get_value("group_a") else {
+            return Err(cmd_err("Usage: /perms diff <groupA> <groupB>"));
+        };
+        let Arg::Simple(b) = args.get_value("group_b") else {
+            return Err(cmd_err("Usage: /perms diff <groupA> <groupB>"));
+        };
+        let diff = {
+            let guard = self.0.lock().expect("OakPerms lock poisoned");
+            guard.engine.diff_groups(&a, &b).map_err(cmd_err)?
+        };
+        sender.send_message(TextComponent::text(&format!(
+            "Diff {} -> {}:",
+            diff.group_a, diff.group_b
+        )));
+        if diff.added_perms.is_empty()
+            && diff.removed_perms.is_empty()
+            && diff.changed_perms.is_empty()
+            && diff.meta_diffs.is_empty()
+        {
+            sender.send_message(TextComponent::text("  (no effective differences)"));
+            return Ok(1);
+        }
+        for (node, val) in &diff.added_perms {
+            sender.send_message(TextComponent::text(&format!("  + {node} = {val}")));
+        }
+        for (node, val) in &diff.removed_perms {
+            sender.send_message(TextComponent::text(&format!("  - {node} = {val}")));
+        }
+        for (node, va, vb) in &diff.changed_perms {
+            sender.send_message(TextComponent::text(&format!("  ~ {node}: {va} -> {vb}")));
+        }
+        for (k, va, vb) in &diff.meta_diffs {
+            sender.send_message(TextComponent::text(&format!(
+                "  meta.{k}: {} -> {}",
+                va.as_deref().unwrap_or("<none>"),
+                vb.as_deref().unwrap_or("<none>")
+            )));
+        }
+        Ok(1)
+    }
+}
+
+struct AuditCmd(SharedPerms);
+impl CommandHandler for AuditCmd {
+    fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
+        let report = {
+            let guard = self.0.lock().expect("OakPerms lock poisoned");
+            guard.engine.audit(&guard.observed_nodes)
+        };
+        if report.findings.is_empty() {
+            sender.send_message(TextComponent::text(
+                "OakPerms Audit: 0 issues found. Group hierarchy is clean.",
+            ));
+            return Ok(1);
+        }
+        sender.send_message(TextComponent::text(&format!(
+            "OakPerms Audit ({} finding(s)):",
+            report.findings.len()
+        )));
+        for f in &report.findings {
+            let tag = match f.severity {
+                AuditSeverity::Warning => "WARN",
+                AuditSeverity::Info => "INFO",
+            };
+            sender.send_message(TextComponent::text(&format!(
+                "  [{tag}:{}] {}",
+                f.code, f.message
+            )));
+        }
+        Ok(1)
+    }
+}
+
+struct VerboseCmd(SharedPerms, bool);
+impl CommandHandler for VerboseCmd {
+    fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
+        let mut guard = self.0.lock().expect("OakPerms lock poisoned");
+        if let Some(player) = sender.as_player() {
+            let uuid = player_uuid(&player);
+            if self.1 {
+                guard.verbose_subscribers.insert(uuid);
+            } else {
+                guard.verbose_subscribers.remove(&uuid);
+            }
+        } else {
+            guard.verbose_console = self.1;
+        }
+        sender.send_message(TextComponent::text(if self.1 {
+            "OakPerms verbose check logging enabled."
+        } else {
+            "OakPerms verbose check logging disabled."
+        }));
         Ok(1)
     }
 }

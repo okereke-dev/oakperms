@@ -4,7 +4,7 @@ mod state;
 use std::sync::{Arc, Mutex};
 
 use oakperms_core::{
-    IpcRequest, IpcResponse, ResolutionOutcome,
+    IpcRequest, IpcResponse, PermContext, ResolutionOutcome,
     ipc::{decode_request, encode_response},
 };
 use pumpkin_plugin_api::{
@@ -17,8 +17,9 @@ use pumpkin_plugin_api::{
     permissions::FS_WRITE_DATA,
     register_plugin,
     scheduler::{SchedulerExt, cancel_task},
+    text::TextComponent,
 };
-use state::{PermsState, SharedPerms, now_secs, player_uuid};
+use state::{PermsState, SharedPerms, gamemode_str, now_secs, player_uuid};
 
 pub const PERM_ADMIN: &str = "oakperms:admin";
 
@@ -40,7 +41,7 @@ impl Plugin for OakPerms {
             name: "oakperms".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             authors: vec!["Friendly Oaks".into()],
-            description: "Fast group, inheritance, wildcard, metadata, and IPC permission plugin for Pumpkin.".into(),
+            description: "Fast layered groups, inheritance, wildcards, contexts, governance audit, metadata, and IPC permission plugin for Pumpkin.".into(),
             dependencies: Vec::new(),
             permissions: vec![FS_WRITE_DATA.into()],
         }
@@ -54,18 +55,16 @@ impl Plugin for OakPerms {
 
         context.register_permission(&Permission {
             node: PERM_ADMIN.into(),
-            description: "Allows managing OakPerms groups, users, permissions, and tracks.".into(),
+            description: "Allows managing OakPerms groups, users, permissions, tracks, and audits.".into(),
             default: PermissionDefault::Op(PermissionLevel::Four),
             children: Vec::new(),
         })?;
 
-        // Blocking handler: directly overrides Pumpkin's permission decision when a rule matches.
         context.register_event_handler::<PlayerPermissionCheckEvent, _>(
             PermsEvents(self.state.clone()),
             EventPriority::Normal,
             true,
         )?;
-        // Non-blocking observers for player lifecycle / cache cleanup.
         context.register_event_handler::<PlayerJoinEvent, _>(
             PermsEvents(self.state.clone()),
             EventPriority::Normal,
@@ -89,7 +88,7 @@ impl Plugin for OakPerms {
         *self.flush_task.lock().expect("OakPerms task lock poisoned") = Some(task);
 
         tracing::info!(
-            "OakPerms {} loaded (groups, wildcards, expiry, tracks, IPC v1).",
+            "OakPerms {} loaded (layered groups, wildcards, world+gamemode contexts, diff, audit, verbose, IPC v1).",
             env!("CARGO_PKG_VERSION")
         );
         Ok(())
@@ -129,9 +128,13 @@ impl Plugin for OakPerms {
                 world,
             } => {
                 let mut guard = self.state.lock().expect("OakPerms lock poisoned");
+                let ctx = PermContext {
+                    world: world.as_deref(),
+                    gamemode: None,
+                };
                 let res = match guard
                     .engine
-                    .check_cached(&player_uuid, &permission, world.as_deref(), now)
+                    .check_cached(&player_uuid, &permission, &ctx, now)
                 {
                     ResolutionOutcome::Allow => Some(true),
                     ResolutionOutcome::Deny => Some(false),
@@ -145,11 +148,11 @@ impl Plugin for OakPerms {
             }
             IpcRequest::GetUserSummary { player_uuid, world } => {
                 let guard = self.state.lock().expect("OakPerms lock poisoned");
-                IpcResponse::UserSummary(guard.engine.user_summary(
-                    &player_uuid,
-                    world.as_deref(),
-                    now,
-                ))
+                let ctx = PermContext {
+                    world: world.as_deref(),
+                    gamemode: None,
+                };
+                IpcResponse::UserSummary(guard.engine.user_summary(&player_uuid, &ctx, now))
             }
             IpcRequest::GetMeta {
                 player_uuid,
@@ -157,9 +160,11 @@ impl Plugin for OakPerms {
                 world,
             } => {
                 let guard = self.state.lock().expect("OakPerms lock poisoned");
-                let summary = guard
-                    .engine
-                    .user_summary(&player_uuid, world.as_deref(), now);
+                let ctx = PermContext {
+                    world: world.as_deref(),
+                    gamemode: None,
+                };
+                let summary = guard.engine.user_summary(&player_uuid, &ctx, now);
                 IpcResponse::MetaValue {
                     player_uuid,
                     value: summary.meta.get(&key).cloned(),
@@ -184,7 +189,10 @@ impl Plugin for OakPerms {
                     }
                 } else {
                     let exp = duration_secs.map(|d| now.saturating_add(d));
-                    match guard.engine.add_user_group(&player_uuid, &group, None, exp) {
+                    match guard
+                        .engine
+                        .add_user_group(&player_uuid, &group, None, None, exp)
+                    {
                         Ok(()) => {
                             guard.users_dirty = true;
                             IpcResponse::Ok {
@@ -269,21 +277,72 @@ struct PermsEvents(SharedPerms);
 impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
     fn handle(
         &self,
-        _server: Server,
+        server: Server,
         mut event: EventData<PlayerPermissionCheckEvent>,
     ) -> EventData<PlayerPermissionCheckEvent> {
         let uuid = player_uuid(&event.player);
         let world = event.player.get_world().get_dimension();
-        let outcome = self
-            .0
-            .lock()
-            .expect("OakPerms lock poisoned")
-            .engine
-            .check_cached(&uuid, &event.permission, Some(&world), now_secs());
+        let gm = gamemode_str(event.player.get_gamemode());
+        let ctx = PermContext {
+            world: Some(&world),
+            gamemode: Some(gm),
+        };
+        let now = now_secs();
+
+        let (outcome, verbose_line, subscribers) = {
+            let mut guard = self.0.lock().expect("OakPerms lock poisoned");
+            guard.observed_nodes.insert(event.permission.clone());
+            let want_verbose = guard.verbose_console || !guard.verbose_subscribers.is_empty();
+            if want_verbose {
+                let d = guard
+                    .engine
+                    .check_detailed(&uuid, &event.permission, &ctx, now);
+                let final_res = match d.outcome {
+                    ResolutionOutcome::Allow => true,
+                    ResolutionOutcome::Deny => false,
+                    ResolutionOutcome::Unset => event.permission_result,
+                };
+                let line = format!(
+                    "[OakPerms] {} -> {} = {} (src={}, rule={}, world={}, gm={})",
+                    event.player.get_name(),
+                    event.permission,
+                    final_res,
+                    d.source,
+                    d.matched_node.as_deref().unwrap_or("-"),
+                    world,
+                    gm
+                );
+                if guard.verbose_console {
+                    tracing::info!("{line}");
+                }
+                let subs = if guard.verbose_subscribers.is_empty() {
+                    Vec::new()
+                } else {
+                    guard.verbose_subscribers.iter().cloned().collect()
+                };
+                (d.outcome, Some(line), subs)
+            } else {
+                let o = guard
+                    .engine
+                    .check_cached(&uuid, &event.permission, &ctx, now);
+                (o, None, Vec::new())
+            }
+        };
+
         match outcome {
             ResolutionOutcome::Allow => event.permission_result = true,
             ResolutionOutcome::Deny => event.permission_result = false,
             ResolutionOutcome::Unset => {}
+        }
+
+        if let Some(line) = verbose_line
+            && !subscribers.is_empty()
+        {
+            for p in server.get_all_players() {
+                if subscribers.contains(&player_uuid(&p)) {
+                    p.send_system_message(TextComponent::text(&line), false);
+                }
+            }
         }
         event
     }
@@ -315,11 +374,9 @@ impl EventHandler<PlayerLeaveEvent> for PermsEvents {
         event: EventData<PlayerLeaveEvent>,
     ) -> EventData<PlayerLeaveEvent> {
         let uuid = player_uuid(&event.player);
-        self.0
-            .lock()
-            .expect("OakPerms lock poisoned")
-            .engine
-            .invalidate_user_cache(&uuid);
+        let mut guard = self.0.lock().expect("OakPerms lock poisoned");
+        guard.engine.invalidate_user_cache(&uuid);
+        guard.verbose_subscribers.remove(&uuid);
         event
     }
 }

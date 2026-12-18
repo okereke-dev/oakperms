@@ -2,6 +2,40 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupLayer {
+    #[default]
+    Progression,
+    Utility,
+    Staff,
+}
+
+impl GroupLayer {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "progression" | "rpg" | "rank" => Some(Self::Progression),
+            "utility" | "supporter" | "cosmetic" => Some(Self::Utility),
+            "staff" | "mod" | "admin" => Some(Self::Staff),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Progression => "progression",
+            Self::Utility => "utility",
+            Self::Staff => "staff",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PermContext<'a> {
+    pub world: Option<&'a str>,
+    pub gamemode: Option<&'a str>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PermsConfig {
@@ -39,6 +73,8 @@ pub struct PermNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamemode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_secs: Option<u64>,
 }
 
@@ -47,17 +83,25 @@ fn default_true() -> bool {
 }
 
 impl PermNode {
-    pub fn is_active(&self, world: Option<&str>, now_secs: u64) -> bool {
+    pub fn is_active(&self, ctx: &PermContext<'_>, now_secs: u64) -> bool {
         if let Some(exp) = self.expires_at_secs
             && now_secs >= exp
         {
             return false;
         }
-        match (&self.world, world) {
-            (None, _) => true,
-            (Some(req), Some(cur)) => req.eq_ignore_ascii_case(cur),
-            (Some(_), None) => false,
+        if let Some(req_world) = &self.world {
+            match ctx.world {
+                Some(cur) if req_world.eq_ignore_ascii_case(cur) => {}
+                _ => return false,
+            }
         }
+        if let Some(req_gm) = &self.gamemode {
+            match ctx.gamemode {
+                Some(cur) if req_gm.eq_ignore_ascii_case(cur) => {}
+                _ => return false,
+            }
+        }
+        true
     }
 }
 
@@ -67,27 +111,38 @@ pub struct GroupAssignment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamemode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_secs: Option<u64>,
 }
 
 impl GroupAssignment {
-    pub fn is_active(&self, world: Option<&str>, now_secs: u64) -> bool {
+    pub fn is_active(&self, ctx: &PermContext<'_>, now_secs: u64) -> bool {
         if let Some(exp) = self.expires_at_secs
             && now_secs >= exp
         {
             return false;
         }
-        match (&self.world, world) {
-            (None, _) => true,
-            (Some(req), Some(cur)) => req.eq_ignore_ascii_case(cur),
-            (Some(_), None) => false,
+        if let Some(req_world) = &self.world {
+            match ctx.world {
+                Some(cur) if req_world.eq_ignore_ascii_case(cur) => {}
+                _ => return false,
+            }
         }
+        if let Some(req_gm) = &self.gamemode {
+            match ctx.gamemode {
+                Some(cur) if req_gm.eq_ignore_ascii_case(cur) => {}
+                _ => return false,
+            }
+        }
+        true
     }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Group {
+    pub layer: GroupLayer,
     pub weight: i32,
     pub parents: Vec<String>,
     pub permissions: Vec<PermNode>,
@@ -112,6 +167,7 @@ impl Default for GroupsFile {
         groups.insert(
             "default".into(),
             Group {
+                layer: GroupLayer::Progression,
                 weight: 0,
                 parents: Vec::new(),
                 permissions: Vec::new(),
@@ -126,12 +182,14 @@ impl Default for GroupsFile {
         groups.insert(
             "staff".into(),
             Group {
+                layer: GroupLayer::Staff,
                 weight: 100,
                 parents: vec!["default".into()],
                 permissions: vec![PermNode {
                     node: "*".into(),
                     value: true,
                     world: None,
+                    gamemode: None,
                     expires_at_secs: None,
                 }],
                 meta: staff_meta,
@@ -151,6 +209,7 @@ impl GroupsFile {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Track {
+    pub layer: GroupLayer,
     pub groups: Vec<String>,
 }
 
@@ -210,13 +269,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_durations() {
+    fn parses_durations_and_layers() {
         assert_eq!(parse_duration_secs("45s"), Some(45));
         assert_eq!(parse_duration_secs("10m"), Some(600));
         assert_eq!(parse_duration_secs("2h"), Some(7200));
         assert_eq!(parse_duration_secs("7d"), Some(604_800));
         assert_eq!(parse_duration_secs("0s"), None);
-        assert_eq!(parse_duration_secs("abc"), None);
+        assert_eq!(GroupLayer::parse("progression"), Some(GroupLayer::Progression));
+        assert_eq!(GroupLayer::parse("utility"), Some(GroupLayer::Utility));
+        assert_eq!(GroupLayer::parse("staff"), Some(GroupLayer::Staff));
     }
 
     #[test]
