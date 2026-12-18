@@ -6,6 +6,7 @@
     <a href="https://github.com/okereke-dev/oakperms/actions/workflows/ci.yml"><img src="https://github.com/okereke-dev/oakperms/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/Pumpkin-0.2.2%2B26.3-orange" alt="Pumpkin 0.2.2+26.3" />
     <img src="https://img.shields.io/badge/target-wasm32--wasip2-654FF0" alt="wasm32-wasip2" />
+    <a href="https://github.com/okereke-dev/oakperms/wiki"><img src="https://img.shields.io/badge/docs-Wiki-7FB36A" alt="Wiki" /></a>
     <img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-7FB36A" alt="License: MIT OR Apache-2.0" />
   </p>
 </div>
@@ -96,7 +97,7 @@ cargo clippy --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip2 -
 
 ## Development & AI Assistance
 
-OakPerms was designed and directed for the Friendly Oaks Pumpkin server migration and developed with AI coding assistance for Rust implementation, refactoring, and documentation. Architecture decisions, crate boundaries, permission governance rules, and UX were reviewed by the maintainer and verified through:
+OakPerms was designed and directed for real-world RPG and SMP Pumpkin servers and developed with AI coding assistance for Rust implementation, refactoring, and documentation. Architecture decisions, crate boundaries, permission governance rules, and UX were reviewed by the maintainer and verified through:
 
 - Deterministic host unit tests and multi-layer RPG simulation suites (`crates/oakperms-core/tests/simulation.rs`).
 - Strict `cargo clippy -- -D warnings`, `rustfmt`, and automated GitHub Actions CI.

@@ -40,7 +40,7 @@ impl Plugin for OakPerms {
         PluginMetadata {
             name: "oakperms".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            authors: vec!["Friendly Oaks".into()],
+            authors: vec!["okereke-dev".into()],
             description: "Fast layered groups, inheritance, wildcards, contexts, governance audit, metadata, and IPC permission plugin for Pumpkin.".into(),
             dependencies: Vec::new(),
             permissions: vec![FS_WRITE_DATA.into()],

@@ -18,7 +18,7 @@ fn build_rpg_server_engine() -> PermissionEngine {
             parents: vec![],
             permissions: vec![
                 PermNode {
-                    node: "friendlyoaks-core:command.coins".into(),
+                    node: "rpg-core:command.coins".into(),
                     value: true,
                     world: None,
                     gamemode: None,
@@ -53,7 +53,7 @@ fn build_rpg_server_engine() -> PermissionEngine {
             weight: 10,
             parents: vec!["default".into()],
             permissions: vec![PermNode {
-                node: "friendlyoaks-core:waystones.place".into(),
+                node: "rpg-core:waystones.place".into(),
                 value: true,
                 world: Some("minecraft:overworld".into()),
                 gamemode: Some("survival".into()),
@@ -73,7 +73,7 @@ fn build_rpg_server_engine() -> PermissionEngine {
             weight: 20,
             parents: vec!["settler".into()],
             permissions: vec![PermNode {
-                node: "friendlyoaks-core:auction.listings.5".into(),
+                node: "rpg-core:auction.listings.5".into(),
                 value: true,
                 world: None,
                 gamemode: None,
@@ -94,7 +94,7 @@ fn build_rpg_server_engine() -> PermissionEngine {
             weight: 15,
             parents: vec![],
             permissions: vec![PermNode {
-                node: "friendlyoaks-core:cosmetic.hat".into(),
+                node: "rpg-core:cosmetic.hat".into(),
                 value: true,
                 world: None,
                 gamemode: None,
@@ -134,12 +134,7 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
 
     // New player: /coins allowed, /home denied (immersive scrolls rule), waystones unset.
     assert_eq!(
-        engine.check_cached(
-            "p1",
-            "friendlyoaks-core:command.coins",
-            &overworld_surv,
-            100
-        ),
+        engine.check_cached("p1", "rpg-core:command.coins", &overworld_surv, 100),
         ResolutionOutcome::Allow
     );
     assert_eq!(
@@ -147,12 +142,7 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
         ResolutionOutcome::Deny
     );
     assert_eq!(
-        engine.check_cached(
-            "p1",
-            "friendlyoaks-core:waystones.place",
-            &overworld_surv,
-            100
-        ),
+        engine.check_cached("p1", "rpg-core:waystones.place", &overworld_surv, 100),
         ResolutionOutcome::Unset
     );
 
@@ -165,32 +155,22 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
 
     // In Overworld Survival, settler can place waystones; in Adventure or Nether, cannot.
     assert_eq!(
-        engine.check_cached(
-            "p1",
-            "friendlyoaks-core:waystones.place",
-            &overworld_surv,
-            500
-        ),
+        engine.check_cached("p1", "rpg-core:waystones.place", &overworld_surv, 500),
         ResolutionOutcome::Allow
     );
     assert_eq!(
-        engine.check_cached(
-            "p1",
-            "friendlyoaks-core:waystones.place",
-            &overworld_adv,
-            500
-        ),
+        engine.check_cached("p1", "rpg-core:waystones.place", &overworld_adv, 500),
         ResolutionOutcome::Unset
     );
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:waystones.place", &nether_surv, 500),
+        engine.check_cached("p1", "rpg-core:waystones.place", &nether_surv, 500),
         ResolutionOutcome::Unset
     );
 
     // Supporter cosmetic active at t=500, and promoting to Warden does NOT strip Supporter.
     assert_eq!(engine.promote("p1", "rpg").unwrap(), "warden");
     assert_eq!(
-        engine.check_cached("p1", "friendlyoaks-core:cosmetic.hat", &overworld_surv, 500),
+        engine.check_cached("p1", "rpg-core:cosmetic.hat", &overworld_surv, 500),
         ResolutionOutcome::Allow
     );
     let summary = engine.user_summary("p1", &overworld_surv, 500);
@@ -201,21 +181,11 @@ fn simulates_layered_rpg_progression_contexts_and_temp_supporter() {
     // After supporter expires (t=1200), cache invalidated -> cosmetic is gone, Warden stays.
     engine.invalidate_user_cache("p1");
     assert_eq!(
-        engine.check_cached(
-            "p1",
-            "friendlyoaks-core:cosmetic.hat",
-            &overworld_surv,
-            1200
-        ),
+        engine.check_cached("p1", "rpg-core:cosmetic.hat", &overworld_surv, 1200),
         ResolutionOutcome::Unset
     );
     assert_eq!(
-        engine.check_cached(
-            "p1",
-            "friendlyoaks-core:auction.listings.5",
-            &overworld_surv,
-            1200
-        ),
+        engine.check_cached("p1", "rpg-core:auction.listings.5", &overworld_surv, 1200),
         ResolutionOutcome::Allow
     );
 }
@@ -228,11 +198,11 @@ fn simulates_group_diff_and_governance_audit() {
     let diff = engine.diff_groups("default", "warden").unwrap();
     assert!(
         diff.added_perms
-            .contains(&("friendlyoaks-core:waystones.place".into(), true))
+            .contains(&("rpg-core:waystones.place".into(), true))
     );
     assert!(
         diff.added_perms
-            .contains(&("friendlyoaks-core:auction.listings.5".into(), true))
+            .contains(&("rpg-core:auction.listings.5".into(), true))
     );
     assert!(diff.meta_diffs.iter().any(|(k, _, _)| k == "badge"));
 
@@ -245,7 +215,7 @@ fn simulates_group_diff_and_governance_audit() {
         .unwrap()
         .permissions
         .push(PermNode {
-            node: "friendlyoaks-core:command.coins".into(),
+            node: "rpg-core:command.coins".into(),
             value: true,
             world: None,
             gamemode: None,
@@ -274,7 +244,7 @@ fn simulates_group_diff_and_governance_audit() {
         .parents
         .push("ghost_parent".into());
 
-    let observed = BTreeSet::from(["friendlyoaks-core:command.coins".to_string()]);
+    let observed = BTreeSet::from(["rpg-core:command.coins".to_string()]);
     let report = engine.audit(&observed);
     let codes: Vec<&str> = report.findings.iter().map(|f| f.code).collect();
     assert!(codes.contains(&"redundant_perm"));

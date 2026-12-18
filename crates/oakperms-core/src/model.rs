@@ -50,7 +50,7 @@ impl Default for PermsConfig {
         Self {
             default_group: "default".into(),
             debug_checks: false,
-            ipc_write_allowlist: vec!["friendlyoaks-core".into()],
+            ipc_write_allowlist: Vec::new(),
         }
     }
 }
