@@ -81,7 +81,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         .then(
             CommandNode::literal("set").then(
                 CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord)).then(
-                    CommandNode::argument("node", &ArgumentType::String(StringType::SingleWord))
+                    CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                         .then(CommandNode::literal("true").execute(GroupSetPerm(state.clone(), true)))
                         .then(CommandNode::literal("false").execute(GroupSetPerm(state.clone(), false))),
                 ),
@@ -90,7 +90,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         .then(
             CommandNode::literal("unset").then(
                 CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord)).then(
-                    CommandNode::argument("node", &ArgumentType::String(StringType::SingleWord))
+                    CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                         .execute(GroupUnsetPerm(state.clone())),
                 ),
             ),
@@ -134,7 +134,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                             .then(
                                 CommandNode::argument(
                                     "value",
-                                    &ArgumentType::String(StringType::SingleWord),
+                                    &ArgumentType::String(StringType::Greedy),
                                 )
                                 .execute(GroupMetaSet(state.clone())),
                             ),
@@ -148,7 +148,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
             .then(CommandNode::literal("info").execute(UserInfo(state.clone())))
             .then(
                 CommandNode::literal("set").then(
-                    CommandNode::argument("node", &ArgumentType::String(StringType::SingleWord))
+                    CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                         .then(
                             CommandNode::literal("true")
                                 .execute(UserSetPerm(state.clone(), true, false))
@@ -175,7 +175,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
             )
             .then(
                 CommandNode::literal("unset").then(
-                    CommandNode::argument("node", &ArgumentType::String(StringType::SingleWord))
+                    CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                         .execute(UserUnsetPerm(state.clone())),
                 ),
             )
@@ -214,7 +214,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                             .then(
                                 CommandNode::argument(
                                     "value",
-                                    &ArgumentType::String(StringType::SingleWord),
+                                    &ArgumentType::String(StringType::Greedy),
                                 )
                                 .execute(UserMetaSet(state.clone())),
                             ),
@@ -237,7 +237,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
 
     let check_node = CommandNode::literal("check").then(
         CommandNode::argument("player", &ArgumentType::Players).then(
-            CommandNode::argument("node", &ArgumentType::String(StringType::SingleWord))
+            CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                 .execute(CheckPerm(state.clone())),
         ),
     );
