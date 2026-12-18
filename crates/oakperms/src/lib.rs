@@ -1,5 +1,6 @@
 mod commands;
 mod state;
+mod ui;
 
 use std::sync::{Arc, Mutex};
 
@@ -17,7 +18,6 @@ use pumpkin_plugin_api::{
     permissions::FS_WRITE_DATA,
     register_plugin,
     scheduler::{SchedulerExt, cancel_task},
-    text::TextComponent,
 };
 use state::{PermsState, SharedPerms, gamemode_str, now_secs, player_uuid};
 
@@ -289,7 +289,7 @@ impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
         };
         let now = now_secs();
 
-        let (outcome, verbose_line, subscribers) = {
+        let (outcome, verbose_info, subscribers) = {
             let mut guard = self.0.lock().expect("OakPerms lock poisoned");
             guard.observed_nodes.insert(event.permission.clone());
             let want_verbose = guard.verbose_console || !guard.verbose_subscribers.is_empty();
@@ -302,25 +302,28 @@ impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
                     ResolutionOutcome::Deny => false,
                     ResolutionOutcome::Unset => event.permission_result,
                 };
-                let line = format!(
-                    "[OakPerms] {} -> {} = {} (src={}, rule={}, world={}, gm={})",
-                    event.player.get_name(),
-                    event.permission,
-                    final_res,
-                    d.source,
-                    d.matched_node.as_deref().unwrap_or("-"),
-                    world,
-                    gm
-                );
                 if guard.verbose_console {
-                    tracing::info!("{line}");
+                    tracing::info!(
+                        "[OakPerms] {} -> {} = {} (src={}, rule={}, world={}, gm={})",
+                        event.player.get_name(),
+                        event.permission,
+                        final_res,
+                        d.source,
+                        d.matched_node.as_deref().unwrap_or("-"),
+                        world,
+                        gm
+                    );
                 }
                 let subs = if guard.verbose_subscribers.is_empty() {
                     Vec::new()
                 } else {
                     guard.verbose_subscribers.iter().cloned().collect()
                 };
-                (d.outcome, Some(line), subs)
+                (
+                    d.outcome,
+                    Some((final_res, d.source, d.matched_node)),
+                    subs,
+                )
             } else {
                 let o = guard
                     .engine
@@ -335,12 +338,24 @@ impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
             ResolutionOutcome::Unset => {}
         }
 
-        if let Some(line) = verbose_line
+        if let Some((final_res, source, matched_rule)) = verbose_info
             && !subscribers.is_empty()
         {
+            let target_name = event.player.get_name();
             for p in server.get_all_players() {
                 if subscribers.contains(&player_uuid(&p)) {
-                    p.send_system_message(TextComponent::text(&line), false);
+                    p.send_system_message(
+                        ui::verbose_line(
+                            &target_name,
+                            &event.permission,
+                            final_res,
+                            &source,
+                            matched_rule.as_deref(),
+                            &world,
+                            gm,
+                        ),
+                        false,
+                    );
                 }
             }
         }

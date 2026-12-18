@@ -1,6 +1,4 @@
-use oakperms_core::{
-    AuditSeverity, Group, GroupLayer, PermContext, PermNode, ResolutionOutcome, parse_duration_secs,
-};
+use oakperms_core::{Group, GroupLayer, PermContext, PermNode, parse_duration_secs};
 use pumpkin_plugin_api::{
     Context, Result, Server,
     command::{
@@ -16,10 +14,11 @@ use pumpkin_plugin_api::{
 use crate::{
     PERM_ADMIN,
     state::{SharedPerms, gamemode_str, now_secs, player_uuid},
+    ui,
 };
 
 fn cmd_err(msg: impl Into<String>) -> CommandError {
-    CommandError::CommandFailed(TextComponent::text(&msg.into()))
+    CommandError::CommandFailed(ui::err(&msg.into()))
 }
 
 fn extract_player(args: &ConsumedArgs, server: &Server, key: &str) -> Result<Player, CommandError> {
@@ -274,7 +273,7 @@ impl CommandHandler for ReloadCmd {
     fn handle(&self, sender: CommandSender, _: Server, _: ConsumedArgs) -> Result<i32, CommandError> {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard.reload_configs().map_err(cmd_err)?;
-        sender.send_message(TextComponent::text("OakPerms configuration reloaded."));
+        sender.send_message(ui::ok("Configuration, groups, and tracks reloaded."));
         Ok(1)
     }
 }
@@ -297,20 +296,13 @@ impl CommandHandler for CheckPerm {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
             guard.engine.check_detailed(&uuid, &node, &ctx, now_secs())
         };
-        let verdict = match decision.outcome {
-            ResolutionOutcome::Allow => "ALLOW",
-            ResolutionOutcome::Deny => "DENY",
-            ResolutionOutcome::Unset => "UNSET (falls back to Pumpkin default)",
-        };
-        let rule = decision.matched_node.as_deref().unwrap_or("-");
-        sender.send_message(TextComponent::text(&format!(
-            "Check {} -> {} = {} (source: {}, rule: {})",
-            target.get_name(),
-            node,
-            verdict,
-            decision.source,
-            rule
-        )));
+        sender.send_message(ui::check_line(
+            &target.get_name(),
+            &node,
+            decision.outcome,
+            &decision.source,
+            decision.matched_node.as_deref(),
+        ));
         Ok(1)
     }
 }
@@ -321,19 +313,15 @@ impl CommandHandler for GroupList {
         let guard = self.0.lock().expect("OakPerms lock poisoned");
         let mut list: Vec<_> = guard.engine.groups.groups.iter().collect();
         list.sort_by(|a, b| b.1.weight.cmp(&a.1.weight).then_with(|| a.0.cmp(b.0)));
-        sender.send_message(TextComponent::text(&format!(
-            "OakPerms Groups ({}):",
-            list.len()
-        )));
+        sender.send_message(ui::header(&format!("Groups ({})", list.len())));
         for (name, g) in list {
-            sender.send_message(TextComponent::text(&format!(
-                "  {} (layer={}, weight={}, perms={}, parents={})",
+            sender.send_message(ui::group_row(
                 name,
-                g.layer.as_str(),
+                g.layer,
                 g.weight,
                 g.permissions.len(),
-                g.parents.join(",")
-            )));
+                &g.parents,
+            ));
         }
         Ok(1)
     }
@@ -352,7 +340,7 @@ impl CommandHandler for GroupCreate {
         guard.engine.groups.groups.insert(name.clone(), Group::default());
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
-        sender.send_message(TextComponent::text(&format!("Created group '{name}'.")));
+        sender.send_message(ui::ok_kv("Created group ", &name, "."));
         Ok(1)
     }
 }
@@ -372,7 +360,7 @@ impl CommandHandler for GroupDelete {
         }
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
-        sender.send_message(TextComponent::text(&format!("Deleted group '{name}'.")));
+        sender.send_message(ui::ok_kv("Deleted group ", &name, "."));
         Ok(1)
     }
 }
@@ -390,16 +378,27 @@ impl CommandHandler for GroupInfo {
             .groups
             .get(&name)
             .ok_or_else(|| cmd_err(format!("Group '{name}' does not exist.")))?;
-        sender.send_message(TextComponent::text(&format!(
-            "Group '{}' | layer={} | weight={} | parents=[{}] | meta={:?}",
-            name,
-            group.layer.as_str(),
+        sender.send_message(ui::header(&format!("Group · {name}")));
+        sender.send_message(ui::group_row(
+            &name,
+            group.layer,
             group.weight,
-            group.parents.join(", "),
-            group.meta
-        )));
+            group.permissions.len(),
+            &group.parents,
+        ));
+        if !group.meta.is_empty() {
+            for (k, v) in &group.meta {
+                sender.send_message(
+                    TextComponent::text("")
+                        .add_child(ui::text("  ◈ ", ui::INFO))
+                        .add_child(ui::text(&format!("meta.{k}"), ui::INFO))
+                        .add_child(ui::text(" = ", ui::MUTED))
+                        .add_child(ui::bold(v, ui::WHITE)),
+                );
+            }
+        }
         for p in &group.permissions {
-            sender.send_message(TextComponent::text(&format!("  {} = {}", p.node, p.value)));
+            sender.send_message(ui::perm_row(&p.node, p.value));
         }
         Ok(1)
     }
@@ -426,9 +425,11 @@ impl CommandHandler for GroupWeight {
         group.weight = weight;
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
-        sender.send_message(TextComponent::text(&format!(
-            "Set weight of group '{name}' to {weight}."
-        )));
+        sender.send_message(ui::ok_kv(
+            &format!("Group '{name}' weight set to "),
+            &weight.to_string(),
+            ".",
+        ));
         Ok(1)
     }
 }
@@ -461,10 +462,14 @@ impl CommandHandler for GroupSetPerm {
         });
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
-        sender.send_message(TextComponent::text(&format!(
-            "Group '{name}': set '{node}' = {}.",
-            self.1
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&name, ui::WHITE))
+                .add_child(ui::text(" · set ", ui::CREAM))
+                .add_child(ui::text(&node, ui::INFO))
+                .add_child(ui::text(" = ", ui::MUTED))
+                .add_child(ui::bool_badge(self.1)),
+        );
         Ok(1)
     }
 }
@@ -490,9 +495,12 @@ impl CommandHandler for GroupUnsetPerm {
             .retain(|p| !p.node.eq_ignore_ascii_case(&node));
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
-        sender.send_message(TextComponent::text(&format!(
-            "Group '{name}': unset '{node}'."
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&name, ui::WHITE))
+                .add_child(ui::text(" · unset ", ui::CREAM))
+                .add_child(ui::text(&node, ui::INFO)),
+        );
         Ok(1)
     }
 }
@@ -525,9 +533,12 @@ impl CommandHandler for GroupParent {
         }
         guard.groups_dirty = true;
         guard.engine.invalidate_all_caches();
-        sender.send_message(TextComponent::text(&format!(
-            "Updated parent '{parent}' for group '{name}'."
-        )));
+        let lead = if self.1 {
+            format!("Group '{name}' now inherits from ")
+        } else {
+            format!("Group '{name}' no longer inherits from ")
+        };
+        sender.send_message(ui::ok_kv(&lead, &parent, "."));
         Ok(1)
     }
 }
@@ -553,9 +564,12 @@ impl CommandHandler for GroupMetaSet {
             .ok_or_else(|| cmd_err(format!("Group '{name}' does not exist.")))?;
         group.meta.insert(key.clone(), value.clone());
         guard.groups_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "Group '{name}': set meta '{key}' = '{value}'."
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&name, ui::WHITE))
+                .add_child(ui::text(&format!(" · meta.{key} = "), ui::CREAM))
+                .add_child(ui::bold(&value, ui::OAK_GOLD)),
+        );
         Ok(1)
     }
 }
@@ -575,15 +589,22 @@ impl CommandHandler for UserInfo {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
             guard.engine.user_summary(&uuid, &ctx, now_secs())
         };
-        sender.send_message(TextComponent::text(&format!(
-            "User {} | primary={} (weight={}) | groups=[{}] | badge={:?} | color={:?}",
-            target.get_name(),
-            summary.primary_group,
-            summary.weight,
-            summary.groups.join(", "),
-            summary.badge,
-            summary.color
-        )));
+        sender.send_message(ui::header(&format!("User · {}", target.get_name())));
+        sender.send_message(
+            TextComponent::text("")
+                .add_child(ui::text("  • Primary: ", ui::MUTED))
+                .add_child(ui::bold(&summary.primary_group, ui::OAK_GOLD))
+                .add_child(ui::text(&format!(" (weight={})", summary.weight), ui::MUTED))
+                .add_child(ui::text("  Groups: ", ui::MUTED))
+                .add_child(ui::text(&summary.groups.join(", "), ui::CREAM)),
+        );
+        sender.send_message(
+            TextComponent::text("")
+                .add_child(ui::text("  • Badge: ", ui::MUTED))
+                .add_child(ui::bold(summary.badge.as_deref().unwrap_or("-"), ui::WHITE))
+                .add_child(ui::text("  Color: ", ui::MUTED))
+                .add_child(ui::text(summary.color.as_deref().unwrap_or("-"), ui::INFO)),
+        );
         Ok(1)
     }
 }
@@ -611,12 +632,14 @@ impl CommandHandler for UserSetPerm {
             .engine
             .set_user_permission(&uuid, node.clone(), self.1, None, None, expires);
         guard.users_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "User {}: set '{}' = {}.",
-            target.get_name(),
-            node,
-            self.1
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&target.get_name(), ui::WHITE))
+                .add_child(ui::text(" · set ", ui::CREAM))
+                .add_child(ui::text(&node, ui::INFO))
+                .add_child(ui::text(" = ", ui::MUTED))
+                .add_child(ui::bool_badge(self.1)),
+        );
         Ok(1)
     }
 }
@@ -632,11 +655,12 @@ impl CommandHandler for UserUnsetPerm {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard.engine.unset_user_permission(&uuid, &node);
         guard.users_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "User {}: unset '{}'.",
-            target.get_name(),
-            node
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&target.get_name(), ui::WHITE))
+                .add_child(ui::text(" · unset ", ui::CREAM))
+                .add_child(ui::text(&node, ui::INFO)),
+        );
         Ok(1)
     }
 }
@@ -665,11 +689,11 @@ impl CommandHandler for UserGroupAdd {
             .add_user_group(&uuid, &group, None, None, expires)
             .map_err(cmd_err)?;
         guard.users_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "Added {} to group '{}'.",
-            target.get_name(),
-            group
-        )));
+        sender.send_message(ui::ok_kv(
+            &format!("Added {} to group ", target.get_name()),
+            &group,
+            ".",
+        ));
         Ok(1)
     }
 }
@@ -685,11 +709,11 @@ impl CommandHandler for UserGroupRemove {
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard.engine.remove_user_group(&uuid, &group);
         guard.users_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "Removed {} from group '{}'.",
-            target.get_name(),
-            group
-        )));
+        sender.send_message(ui::ok_kv(
+            &format!("Removed {} from group ", target.get_name()),
+            &group,
+            ".",
+        ));
         Ok(1)
     }
 }
@@ -715,12 +739,12 @@ impl CommandHandler for UserMetaSet {
             .meta
             .insert(key.clone(), value.clone());
         guard.users_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "User {}: set meta '{}' = '{}'.",
-            target.get_name(),
-            key,
-            value
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&target.get_name(), ui::WHITE))
+                .add_child(ui::text(&format!(" · meta.{key} = "), ui::CREAM))
+                .add_child(ui::bold(&value, ui::OAK_GOLD)),
+        );
         Ok(1)
     }
 }
@@ -740,13 +764,15 @@ impl CommandHandler for UserTrack {
             guard.engine.demote(&uuid, &track).map_err(cmd_err)?
         };
         guard.users_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "{} {} on track '{}' -> '{}'.",
-            if self.1 { "Promoted" } else { "Demoted" },
-            target.get_name(),
-            track,
-            next
-        )));
+        sender.send_message(ui::ok_kv(
+            &format!(
+                "{} {} on track '{track}' → ",
+                if self.1 { "Promoted" } else { "Demoted" },
+                target.get_name()
+            ),
+            &next,
+            ".",
+        ));
         Ok(1)
     }
 }
@@ -766,10 +792,12 @@ impl CommandHandler for GroupSetLayer {
             .ok_or_else(|| cmd_err(format!("Group '{name}' does not exist.")))?;
         group.layer = self.1;
         guard.groups_dirty = true;
-        sender.send_message(TextComponent::text(&format!(
-            "Group '{name}': set layer = {}.",
-            self.1.as_str()
-        )));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::bold(&name, ui::WHITE))
+                .add_child(ui::text(" · layer = ", ui::CREAM))
+                .add_child(ui::layer_badge(self.1)),
+        );
         Ok(1)
     }
 }
@@ -787,33 +815,26 @@ impl CommandHandler for DiffGroupsCmd {
             let guard = self.0.lock().expect("OakPerms lock poisoned");
             guard.engine.diff_groups(&a, &b).map_err(cmd_err)?
         };
-        sender.send_message(TextComponent::text(&format!(
-            "Diff {} -> {}:",
-            diff.group_a, diff.group_b
-        )));
+        sender.send_message(ui::header(&format!("Diff {} → {}", diff.group_a, diff.group_b)));
         if diff.added_perms.is_empty()
             && diff.removed_perms.is_empty()
             && diff.changed_perms.is_empty()
             && diff.meta_diffs.is_empty()
         {
-            sender.send_message(TextComponent::text("  (no effective differences)"));
+            sender.send_message(ui::text("  (no effective differences)", ui::MUTED));
             return Ok(1);
         }
         for (node, val) in &diff.added_perms {
-            sender.send_message(TextComponent::text(&format!("  + {node} = {val}")));
+            sender.send_message(ui::diff_added(node, *val));
         }
         for (node, val) in &diff.removed_perms {
-            sender.send_message(TextComponent::text(&format!("  - {node} = {val}")));
+            sender.send_message(ui::diff_removed(node, *val));
         }
         for (node, va, vb) in &diff.changed_perms {
-            sender.send_message(TextComponent::text(&format!("  ~ {node}: {va} -> {vb}")));
+            sender.send_message(ui::diff_changed(node, *va, *vb));
         }
         for (k, va, vb) in &diff.meta_diffs {
-            sender.send_message(TextComponent::text(&format!(
-                "  meta.{k}: {} -> {}",
-                va.as_deref().unwrap_or("<none>"),
-                vb.as_deref().unwrap_or("<none>")
-            )));
+            sender.send_message(ui::diff_meta(k, va.as_deref(), vb.as_deref()));
         }
         Ok(1)
     }
@@ -827,24 +848,19 @@ impl CommandHandler for AuditCmd {
             guard.engine.audit(&guard.observed_nodes)
         };
         if report.findings.is_empty() {
-            sender.send_message(TextComponent::text(
-                "OakPerms Audit: 0 issues found. Group hierarchy is clean.",
-            ));
+            sender.send_message(
+                ui::prefix()
+                    .add_child(ui::bold("✔ ", ui::SUCCESS))
+                    .add_child(ui::text("Audit clean — 0 issues found.", ui::SUCCESS)),
+            );
             return Ok(1);
         }
-        sender.send_message(TextComponent::text(&format!(
-            "OakPerms Audit ({} finding(s)):",
+        sender.send_message(ui::header(&format!(
+            "Audit ({} finding(s))",
             report.findings.len()
         )));
         for f in &report.findings {
-            let tag = match f.severity {
-                AuditSeverity::Warning => "WARN",
-                AuditSeverity::Info => "INFO",
-            };
-            sender.send_message(TextComponent::text(&format!(
-                "  [{tag}:{}] {}",
-                f.code, f.message
-            )));
+            sender.send_message(ui::audit_line(&f.severity, f.code, &f.message));
         }
         Ok(1)
     }
@@ -864,11 +880,15 @@ impl CommandHandler for VerboseCmd {
         } else {
             guard.verbose_console = self.1;
         }
-        sender.send_message(TextComponent::text(if self.1 {
-            "OakPerms verbose check logging enabled."
-        } else {
-            "OakPerms verbose check logging disabled."
-        }));
+        sender.send_message(
+            ui::prefix()
+                .add_child(ui::text("Verbose check logging ", ui::CREAM))
+                .add_child(if self.1 {
+                    ui::bold("ENABLED", ui::SUCCESS)
+                } else {
+                    ui::bold("DISABLED", ui::MUTED)
+                }),
+        );
         Ok(1)
     }
 }
