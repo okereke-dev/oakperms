@@ -2,11 +2,11 @@ use oakperms_core::{Group, GroupLayer, PermContext, PermNode, parse_duration_sec
 use pumpkin_plugin_api::{
     Context, Result, Server,
     command::{
-        Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender, ConsumedArgs,
-        StringType,
+        Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender, CommandSuggestion,
+        CommandSuggestions, ConsumedArgs, StringType, SuggestionRequest,
     },
     command_wit::Number,
-    commands::CommandHandler,
+    commands::{CommandHandler, CommandSuggestionHandler},
     player::Player,
     text::TextComponent,
 };
@@ -31,6 +31,109 @@ fn extract_player(args: &ConsumedArgs, server: &Server, key: &str) -> Result<Pla
     }
 }
 
+struct GroupSuggestions(SharedPerms);
+impl CommandSuggestionHandler for GroupSuggestions {
+    fn suggest(
+        &self,
+        _sender: CommandSender,
+        _server: Server,
+        request: SuggestionRequest,
+    ) -> CommandSuggestions {
+        let prefix = request.remaining.to_ascii_lowercase();
+        let guard = self.0.lock().expect("OakPerms lock poisoned");
+        let mut groups: Vec<_> = guard
+            .engine
+            .groups
+            .groups
+            .iter()
+            .filter(|(name, _)| name.to_ascii_lowercase().starts_with(&prefix))
+            .collect();
+        groups.sort_by(|a, b| b.1.weight.cmp(&a.1.weight).then_with(|| a.0.cmp(b.0)));
+
+        let values = groups
+            .into_iter()
+            .map(|(name, g)| CommandSuggestion {
+                value: name.clone(),
+                tooltip: Some(ui::text(
+                    &format!("{} · weight {}", g.layer.as_str(), g.weight),
+                    ui::layer_color(g.layer),
+                )),
+            })
+            .collect();
+        CommandSuggestions {
+            start: request.start,
+            length: request.remaining.len() as u32,
+            values,
+        }
+    }
+}
+
+struct TrackSuggestions(SharedPerms);
+impl CommandSuggestionHandler for TrackSuggestions {
+    fn suggest(
+        &self,
+        _sender: CommandSender,
+        _server: Server,
+        request: SuggestionRequest,
+    ) -> CommandSuggestions {
+        let prefix = request.remaining.to_ascii_lowercase();
+        let guard = self.0.lock().expect("OakPerms lock poisoned");
+        let values = guard
+            .engine
+            .tracks
+            .tracks
+            .iter()
+            .filter(|(name, _)| name.to_ascii_lowercase().starts_with(&prefix))
+            .map(|(name, t)| CommandSuggestion {
+                value: name.clone(),
+                tooltip: Some(ui::text(&t.groups.join(" → "), ui::CREAM)),
+            })
+            .collect();
+        CommandSuggestions {
+            start: request.start,
+            length: request.remaining.len() as u32,
+            values,
+        }
+    }
+}
+
+struct MetaKeySuggestions;
+impl CommandSuggestionHandler for MetaKeySuggestions {
+    fn suggest(
+        &self,
+        _sender: CommandSender,
+        _server: Server,
+        request: SuggestionRequest,
+    ) -> CommandSuggestions {
+        let prefix = request.remaining.to_ascii_lowercase();
+        let values = [
+            ("badge", "Overhead nameplate line 1"),
+            ("badge_font", "Custom resource pack font for badge"),
+            ("color", "Hex color (e.g. #8FD16A)"),
+            ("prefix", "Chat prefix"),
+            ("suffix", "Chat suffix"),
+            ("display_name", "Human-readable rank name"),
+        ]
+        .into_iter()
+        .filter(|(k, _)| k.starts_with(&prefix))
+        .map(|(k, tip)| CommandSuggestion {
+            value: k.into(),
+            tooltip: Some(ui::text(tip, ui::INFO)),
+        })
+        .collect();
+        CommandSuggestions {
+            start: request.start,
+            length: request.remaining.len() as u32,
+            values,
+        }
+    }
+}
+
+fn group_arg(name: &str, state: &SharedPerms) -> CommandNode {
+    CommandNode::argument(name, &ArgumentType::String(StringType::SingleWord))
+        .suggest(GroupSuggestions(state.clone()))
+}
+
 pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
     let group_node = CommandNode::literal("group")
         .then(CommandNode::literal("list").execute(GroupList(state.clone())))
@@ -41,20 +144,16 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
             ),
         )
         .then(
-            CommandNode::literal("delete").then(
-                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
-                    .execute(GroupDelete(state.clone())),
-            ),
+            CommandNode::literal("delete")
+                .then(group_arg("name", &state).execute(GroupDelete(state.clone()))),
         )
         .then(
-            CommandNode::literal("info").then(
-                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
-                    .execute(GroupInfo(state.clone())),
-            ),
+            CommandNode::literal("info")
+                .then(group_arg("name", &state).execute(GroupInfo(state.clone()))),
         )
         .then(
             CommandNode::literal("weight").then(
-                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord)).then(
+                group_arg("name", &state).then(
                     CommandNode::argument("weight", &ArgumentType::Integer((Some(-10000), Some(10000))))
                         .execute(GroupWeight(state.clone())),
                 ),
@@ -62,7 +161,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         )
         .then(
             CommandNode::literal("layer").then(
-                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
+                group_arg("name", &state)
                     .then(
                         CommandNode::literal("progression")
                             .execute(GroupSetLayer(state.clone(), GroupLayer::Progression)),
@@ -79,7 +178,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         )
         .then(
             CommandNode::literal("set").then(
-                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord)).then(
+                group_arg("name", &state).then(
                     CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                         .then(CommandNode::literal("true").execute(GroupSetPerm(state.clone(), true)))
                         .then(CommandNode::literal("false").execute(GroupSetPerm(state.clone(), false))),
@@ -88,7 +187,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
         )
         .then(
             CommandNode::literal("unset").then(
-                CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord)).then(
+                group_arg("name", &state).then(
                     CommandNode::argument("node", &ArgumentType::String(StringType::Quotable))
                         .execute(GroupUnsetPerm(state.clone())),
                 ),
@@ -98,38 +197,24 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
             CommandNode::literal("parent")
                 .then(
                     CommandNode::literal("add").then(
-                        CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
-                            .then(
-                                CommandNode::argument(
-                                    "parent",
-                                    &ArgumentType::String(StringType::SingleWord),
-                                )
-                                .execute(GroupParent(state.clone(), true)),
-                            ),
+                        group_arg("name", &state)
+                            .then(group_arg("parent", &state).execute(GroupParent(state.clone(), true))),
                     ),
                 )
                 .then(
                     CommandNode::literal("remove").then(
-                        CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
-                            .then(
-                                CommandNode::argument(
-                                    "parent",
-                                    &ArgumentType::String(StringType::SingleWord),
-                                )
-                                .execute(GroupParent(state.clone(), false)),
-                            ),
+                        group_arg("name", &state).then(
+                            group_arg("parent", &state).execute(GroupParent(state.clone(), false)),
+                        ),
                     ),
                 ),
         )
         .then(
             CommandNode::literal("meta").then(
                 CommandNode::literal("set").then(
-                    CommandNode::argument("name", &ArgumentType::String(StringType::SingleWord))
-                        .then(
-                            CommandNode::argument(
-                                "key",
-                                &ArgumentType::String(StringType::SingleWord),
-                            )
+                    group_arg("name", &state).then(
+                        CommandNode::argument("key", &ArgumentType::String(StringType::SingleWord))
+                            .suggest(MetaKeySuggestions)
                             .then(
                                 CommandNode::argument(
                                     "value",
@@ -137,7 +222,7 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                                 )
                                 .execute(GroupMetaSet(state.clone())),
                             ),
-                        ),
+                    ),
                 ),
             ),
         );
@@ -182,34 +267,27 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
                 CommandNode::literal("parent")
                     .then(
                         CommandNode::literal("add").then(
-                            CommandNode::argument(
-                                "group",
-                                &ArgumentType::String(StringType::SingleWord),
-                            )
-                            .execute(UserGroupAdd(state.clone(), false))
-                            .then(
-                                CommandNode::argument(
-                                    "duration",
-                                    &ArgumentType::String(StringType::SingleWord),
-                                )
-                                .execute(UserGroupAdd(state.clone(), true)),
-                            ),
+                            group_arg("group", &state)
+                                .execute(UserGroupAdd(state.clone(), false))
+                                .then(
+                                    CommandNode::argument(
+                                        "duration",
+                                        &ArgumentType::String(StringType::SingleWord),
+                                    )
+                                    .execute(UserGroupAdd(state.clone(), true)),
+                                ),
                         ),
                     )
                     .then(
-                        CommandNode::literal("remove").then(
-                            CommandNode::argument(
-                                "group",
-                                &ArgumentType::String(StringType::SingleWord),
-                            )
-                            .execute(UserGroupRemove(state.clone())),
-                        ),
+                        CommandNode::literal("remove")
+                            .then(group_arg("group", &state).execute(UserGroupRemove(state.clone()))),
                     ),
             )
             .then(
                 CommandNode::literal("meta").then(
                     CommandNode::literal("set").then(
                         CommandNode::argument("key", &ArgumentType::String(StringType::SingleWord))
+                            .suggest(MetaKeySuggestions)
                             .then(
                                 CommandNode::argument(
                                     "value",
@@ -223,12 +301,14 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
             .then(
                 CommandNode::literal("promote").then(
                     CommandNode::argument("track", &ArgumentType::String(StringType::SingleWord))
+                        .suggest(TrackSuggestions(state.clone()))
                         .execute(UserTrack(state.clone(), true)),
                 ),
             )
             .then(
                 CommandNode::literal("demote").then(
                     CommandNode::argument("track", &ArgumentType::String(StringType::SingleWord))
+                        .suggest(TrackSuggestions(state.clone()))
                         .execute(UserTrack(state.clone(), false)),
                 ),
             ),
@@ -242,10 +322,8 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
     );
 
     let diff_node = CommandNode::literal("diff").then(
-        CommandNode::argument("group_a", &ArgumentType::String(StringType::SingleWord)).then(
-            CommandNode::argument("group_b", &ArgumentType::String(StringType::SingleWord))
-                .execute(DiffGroupsCmd(state.clone())),
-        ),
+        group_arg("group_a", &state)
+            .then(group_arg("group_b", &state).execute(DiffGroupsCmd(state.clone()))),
     );
 
     let verbose_node = CommandNode::literal("verbose")
