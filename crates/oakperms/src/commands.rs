@@ -33,7 +33,7 @@ fn extract_player(args: &ConsumedArgs, server: &Server, key: &str) -> Result<Pla
 
 struct GroupSuggestions(SharedPerms);
 impl CommandSuggestionHandler for GroupSuggestions {
-    fn suggest(
+    async fn suggest(
         &self,
         _sender: CommandSender,
         _server: Server,
@@ -70,7 +70,7 @@ impl CommandSuggestionHandler for GroupSuggestions {
 
 struct TrackSuggestions(SharedPerms);
 impl CommandSuggestionHandler for TrackSuggestions {
-    fn suggest(
+    async fn suggest(
         &self,
         _sender: CommandSender,
         _server: Server,
@@ -99,7 +99,7 @@ impl CommandSuggestionHandler for TrackSuggestions {
 
 struct MetaKeySuggestions;
 impl CommandSuggestionHandler for MetaKeySuggestions {
-    fn suggest(
+    async fn suggest(
         &self,
         _sender: CommandSender,
         _server: Server,
@@ -134,7 +134,7 @@ fn group_arg(name: &str, state: &SharedPerms) -> CommandNode {
         .suggest(GroupSuggestions(state.clone()))
 }
 
-pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
+pub async fn register(context: &Context, state: SharedPerms) -> Result<()> {
     let group_node = CommandNode::literal("group")
         .then(CommandNode::literal("list").execute(GroupList(state.clone())))
         .then(
@@ -356,13 +356,13 @@ pub fn register(context: &Context, state: SharedPerms) -> Result<()> {
     .then(user_node)
     .then(check_node);
 
-    context.register_command(root, PERM_ADMIN);
+    context.register_command(root, PERM_ADMIN.to_string()).await;
     Ok(())
 }
 
 struct ReloadCmd(SharedPerms);
 impl CommandHandler for ReloadCmd {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -377,7 +377,7 @@ impl CommandHandler for ReloadCmd {
 
 struct CheckPerm(SharedPerms);
 impl CommandHandler for CheckPerm {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -411,7 +411,7 @@ impl CommandHandler for CheckPerm {
 
 struct GroupList(SharedPerms);
 impl CommandHandler for GroupList {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -436,7 +436,7 @@ impl CommandHandler for GroupList {
 
 struct GroupCreate(SharedPerms);
 impl CommandHandler for GroupCreate {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -463,7 +463,7 @@ impl CommandHandler for GroupCreate {
 
 struct GroupDelete(SharedPerms);
 impl CommandHandler for GroupDelete {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -488,7 +488,7 @@ impl CommandHandler for GroupDelete {
 
 struct GroupInfo(SharedPerms);
 impl CommandHandler for GroupInfo {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -532,7 +532,7 @@ impl CommandHandler for GroupInfo {
 
 struct GroupWeight(SharedPerms);
 impl CommandHandler for GroupWeight {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -567,7 +567,7 @@ impl CommandHandler for GroupWeight {
 
 struct GroupSetPerm(SharedPerms, bool);
 impl CommandHandler for GroupSetPerm {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -616,7 +616,7 @@ impl CommandHandler for GroupSetPerm {
 
 struct GroupUnsetPerm(SharedPerms);
 impl CommandHandler for GroupUnsetPerm {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -652,7 +652,7 @@ impl CommandHandler for GroupUnsetPerm {
 
 struct GroupParent(SharedPerms, bool);
 impl CommandHandler for GroupParent {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -695,7 +695,7 @@ impl CommandHandler for GroupParent {
 
 struct GroupMetaSet(SharedPerms);
 impl CommandHandler for GroupMetaSet {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -731,7 +731,7 @@ impl CommandHandler for GroupMetaSet {
 
 struct UserInfo(SharedPerms);
 impl CommandHandler for UserInfo {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -774,7 +774,7 @@ impl CommandHandler for UserInfo {
 
 struct UserSetPerm(SharedPerms, bool, bool);
 impl CommandHandler for UserSetPerm {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -814,7 +814,7 @@ impl CommandHandler for UserSetPerm {
 
 struct UserUnsetPerm(SharedPerms);
 impl CommandHandler for UserUnsetPerm {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -840,7 +840,7 @@ impl CommandHandler for UserUnsetPerm {
 
 struct UserGroupAdd(SharedPerms, bool);
 impl CommandHandler for UserGroupAdd {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -878,7 +878,7 @@ impl CommandHandler for UserGroupAdd {
 
 struct UserGroupRemove(SharedPerms);
 impl CommandHandler for UserGroupRemove {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -903,7 +903,7 @@ impl CommandHandler for UserGroupRemove {
 
 struct UserMetaSet(SharedPerms);
 impl CommandHandler for UserMetaSet {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -939,7 +939,7 @@ impl CommandHandler for UserMetaSet {
 
 struct UserTrack(SharedPerms, bool);
 impl CommandHandler for UserTrack {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -972,7 +972,7 @@ impl CommandHandler for UserTrack {
 
 struct GroupSetLayer(SharedPerms, GroupLayer);
 impl CommandHandler for GroupSetLayer {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -1004,7 +1004,7 @@ impl CommandHandler for GroupSetLayer {
 
 struct DiffGroupsCmd(SharedPerms);
 impl CommandHandler for DiffGroupsCmd {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -1050,7 +1050,7 @@ impl CommandHandler for DiffGroupsCmd {
 
 struct AuditCmd(SharedPerms);
 impl CommandHandler for AuditCmd {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,
@@ -1081,7 +1081,7 @@ impl CommandHandler for AuditCmd {
 
 struct VerboseCmd(SharedPerms, bool);
 impl CommandHandler for VerboseCmd {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _: Server,

@@ -32,21 +32,21 @@ jobs:
         run: cargo clippy -p oakperms-core --all-targets -- -D warnings
 
   wasm-build:
-    name: Build Wasm Plugin (wasm32-wasip2)
+    name: Build Wasm Plugin (wasm32-wasip3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain + wasm32-wasip2
+      - name: Install Rust toolchain + wasm32-wasip3
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-wasip2
+          targets: wasm32-wasip3
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Clippy (oakperms wasm)
-        run: cargo clippy --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip2 -- -D warnings
+        run: cargo clippy --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip3 -- -D warnings -D clippy::await_holding_lock
 
       - name: Build release .wasm
-        run: cargo build --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip2 --release
+        run: cargo build --manifest-path crates/oakperms/Cargo.toml --target wasm32-wasip3 --release

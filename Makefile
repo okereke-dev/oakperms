@@ -1,11 +1,11 @@
-WASM_TARGET := wasm32-wasip2
+WASM_TARGET := wasm32-wasip3
 
 .PHONY: help test build clean
 
 help:
 	@echo "Available targets:"
 	@echo "  test   Run host-side unit tests for oakperms-core"
-	@echo "  build  Build oakperms.wasm (wasm32-wasip2)"
+	@echo "  build  Build oakperms.wasm (wasm32-wasip3)"
 	@echo "  clean  Clean build artifacts"
 
 test:

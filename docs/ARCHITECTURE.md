@@ -8,7 +8,7 @@ crates/oakperms-core  (host-testable pure Rust)
   ├── resolver.rs     Precedence engine, cycle-safe graph walk, cache, diff, audit
   └── ipc.rs          Versioned IPC v1 request/response envelope
 
-crates/oakperms       (wasm32-wasip2 Pumpkin plugin)
+crates/oakperms       (wasm32-wasip3 Pumpkin plugin)
   ├── lib.rs          Plugin lifecycle, PlayerPermissionCheckEvent, IPC listener
   ├── state.rs        Atomic file persistence (config.toml, groups.toml, tracks.toml, users.json)
   ├── commands.rs     Brigadier command tree + dynamic Tab-completion providers

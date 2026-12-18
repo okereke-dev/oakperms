@@ -3,11 +3,12 @@
 All notable changes to OakPerms are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-17
 
 ### Changed
-- Cleaned up `oakperms-core` resolver lints to pass strict `cargo clippy -- -D warnings`.
-- Added project documentation (`docs/ARCHITECTURE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, dual `MIT`/`Apache-2.0` license files) and GitHub Actions CI.
+- Upgraded plugin target to **Pumpkin `0.3.0+26.4-26.70`** (`wasm32-wasip3`, async `pumpkin:plugin@0.2.0` API).
+- Set `ipc_write_allowlist` to empty (`[]`) by default for safer out-of-the-box community installations.
+- Added project documentation (`docs/ARCHITECTURE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, dual `MIT`/`Apache-2.0` licenses), official pixel-art logo, and GitHub Actions CI.
 
 ## [0.2.0] - 2026-12-17
 

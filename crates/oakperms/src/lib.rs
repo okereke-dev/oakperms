@@ -11,13 +11,13 @@ use oakperms_core::{
 use pumpkin_plugin_api::{
     Context, Plugin, PluginMetadata, Result, Server,
     events::{
-        EventData, EventHandler, EventPriority, PlayerJoinEvent, PlayerLeaveEvent,
+        EventHandler, EventPriority, EventRef, PlayerJoinEvent, PlayerLeaveEvent,
         PlayerPermissionCheckEvent,
     },
     permission::{Permission, PermissionDefault, PermissionLevel},
     permissions::FS_WRITE_DATA,
     register_plugin,
-    scheduler::{SchedulerExt, cancel_task},
+    scheduler::{cancel_task, schedule_repeating_task},
 };
 use state::{PermsState, SharedPerms, gamemode_str, now_secs, player_uuid};
 
@@ -47,7 +47,7 @@ impl Plugin for OakPerms {
         }
     }
 
-    fn on_load(&self, context: Context) -> Result<()> {
+    async fn on_load(&self, context: Context) -> Result<()> {
         {
             let mut guard = self.state.lock().expect("OakPerms lock poisoned");
             guard.load_all()?;
@@ -65,26 +65,26 @@ impl Plugin for OakPerms {
             PermsEvents(self.state.clone()),
             EventPriority::Normal,
             true,
-        )?;
+        );
         context.register_event_handler::<PlayerJoinEvent, _>(
             PermsEvents(self.state.clone()),
             EventPriority::Normal,
             false,
-        )?;
+        );
         context.register_event_handler::<PlayerLeaveEvent, _>(
             PermsEvents(self.state.clone()),
             EventPriority::Normal,
             false,
-        )?;
+        );
 
-        commands::register(&context, self.state.clone())?;
+        commands::register(&context, self.state.clone()).await?;
 
         let state_for_flush = self.state.clone();
-        let task = context.schedule_repeating_task(200, 200, move |_server| {
-            state_for_flush
-                .lock()
-                .expect("OakPerms lock poisoned")
-                .flush_dirty();
+        let task = schedule_repeating_task(200, 200, move |_server| {
+            let state = state_for_flush.clone();
+            async move {
+                state.lock().expect("OakPerms lock poisoned").flush_dirty();
+            }
         });
         *self.flush_task.lock().expect("OakPerms task lock poisoned") = Some(task);
 
@@ -95,7 +95,7 @@ impl Plugin for OakPerms {
         Ok(())
     }
 
-    fn on_unload(&self, _context: Context) -> Result<()> {
+    async fn on_unload(&self, _context: Context) -> Result<()> {
         if let Some(task) = self
             .flush_task
             .lock()
@@ -111,7 +111,7 @@ impl Plugin for OakPerms {
         Ok(())
     }
 
-    fn handle_ipc_message(
+    async fn handle_ipc_message(
         &self,
         sender: String,
         message: Vec<u8>,
@@ -276,11 +276,10 @@ impl Plugin for OakPerms {
 struct PermsEvents(SharedPerms);
 
 impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
-    fn handle(
-        &self,
-        server: Server,
-        mut event: EventData<PlayerPermissionCheckEvent>,
-    ) -> EventData<PlayerPermissionCheckEvent> {
+    async fn handle(&self, server: Server, event_ref: EventRef<'_, PlayerPermissionCheckEvent>) {
+        let Ok(mut event) = event_ref.get() else {
+            return;
+        };
         let uuid = player_uuid(&event.player);
         let world = event.player.get_world().get_dimension();
         let gm = gamemode_str(event.player.get_gamemode());
@@ -329,22 +328,39 @@ impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
             }
         };
 
+        let mut changed = false;
         match outcome {
-            ResolutionOutcome::Allow => event.permission_result = true,
-            ResolutionOutcome::Deny => event.permission_result = false,
+            ResolutionOutcome::Allow => {
+                event.permission_result = true;
+                changed = true;
+            }
+            ResolutionOutcome::Deny => {
+                event.permission_result = false;
+                changed = true;
+            }
             ResolutionOutcome::Unset => {}
         }
 
-        if let Some((final_res, source, matched_rule)) = verbose_info
-            && !subscribers.is_empty()
+        let target_name = if verbose_info.is_some() && !subscribers.is_empty() {
+            Some(event.player.get_name())
+        } else {
+            None
+        };
+        let perm_name = event.permission.clone();
+
+        if changed {
+            let _ = event_ref.set(event);
+        }
+
+        if let (Some((final_res, source, matched_rule)), Some(target_name)) =
+            (verbose_info, target_name)
         {
-            let target_name = event.player.get_name();
             for p in server.get_all_players() {
                 if subscribers.contains(&player_uuid(&p)) {
                     p.send_system_message(
                         ui::verbose_line(
                             &target_name,
-                            &event.permission,
+                            &perm_name,
                             final_res,
                             &source,
                             matched_rule.as_deref(),
@@ -356,16 +372,14 @@ impl EventHandler<PlayerPermissionCheckEvent> for PermsEvents {
                 }
             }
         }
-        event
     }
 }
 
 impl EventHandler<PlayerJoinEvent> for PermsEvents {
-    fn handle(
-        &self,
-        _server: Server,
-        event: EventData<PlayerJoinEvent>,
-    ) -> EventData<PlayerJoinEvent> {
+    async fn handle(&self, _server: Server, event_ref: EventRef<'_, PlayerJoinEvent>) {
+        let Ok(event) = event_ref.get() else {
+            return;
+        };
         let uuid = player_uuid(&event.player);
         let name = event.player.get_name();
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
@@ -375,21 +389,18 @@ impl EventHandler<PlayerJoinEvent> for PermsEvents {
             guard.users_dirty = true;
         }
         guard.engine.invalidate_user_cache(&uuid);
-        event
     }
 }
 
 impl EventHandler<PlayerLeaveEvent> for PermsEvents {
-    fn handle(
-        &self,
-        _server: Server,
-        event: EventData<PlayerLeaveEvent>,
-    ) -> EventData<PlayerLeaveEvent> {
+    async fn handle(&self, _server: Server, event_ref: EventRef<'_, PlayerLeaveEvent>) {
+        let Ok(event) = event_ref.get() else {
+            return;
+        };
         let uuid = player_uuid(&event.player);
         let mut guard = self.0.lock().expect("OakPerms lock poisoned");
         guard.engine.invalidate_user_cache(&uuid);
         guard.verbose_subscribers.remove(&uuid);
-        event
     }
 }
 

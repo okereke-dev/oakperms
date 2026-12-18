@@ -5,7 +5,7 @@ Contributions, bug reports, and architecture discussions are welcome.
 ## Project Layout
 
 - `crates/oakperms-core`: Pure Rust permission engine (model, resolver, diff, audit, IPC v1). Has **zero** Pumpkin or Wasm runtime dependencies so all business logic can be unit-tested and simulated directly on the host.
-- `crates/oakperms`: Thin `wasm32-wasip2` adapter targeting `pumpkin-plugin-api` (commands, event hooks, atomic file persistence, chat formatting, IPC handler).
+- `crates/oakperms`: Thin `wasm32-wasip3` adapter targeting `pumpkin-plugin-api` (commands, event hooks, atomic file persistence, chat formatting, IPC handler).
 
 ## Local Development
 
@@ -17,8 +17,8 @@ cargo test
 cargo fmt --check
 cargo clippy -p oakperms-core --all-targets -- -D warnings
 
-# Build the WebAssembly plugin (requires wasm32-wasip2 target)
-rustup target add wasm32-wasip2
+# Build the WebAssembly plugin (requires wasm32-wasip3 target)
+rustup target add wasm32-wasip3
 make build
 ```
 
